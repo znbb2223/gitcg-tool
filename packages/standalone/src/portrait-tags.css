@@ -1,0 +1,77 @@
+body.game-active:is([data-game-layout="anchor"], [data-mobile-classic="yes"]) .gi-stage .gi-tcg-chessboard-new[data-inspecting="character"] .contain-strict > .gi-tcg-card-data-viewer[data-numbers="no"] .card-panel:has(> .viewer-info) .card-info + ul {
+  & [data-tag="GCG_TAG_ELEMENT_CRYO"] { --symbol: url("./board-art/tags/Ice.webp"); }
+  & [data-tag="GCG_TAG_ELEMENT_HYDRO"] { --symbol: url("./board-art/tags/Water.webp"); }
+  & [data-tag="GCG_TAG_ELEMENT_PYRO"] { --symbol: url("./board-art/tags/Fire.webp"); }
+  & [data-tag="GCG_TAG_ELEMENT_ELECTRO"] { --symbol: url("./board-art/tags/Electric.webp"); }
+  & [data-tag="GCG_TAG_ELEMENT_ANEMO"] { --symbol: url("./board-art/tags/Wind.webp"); }
+  & [data-tag="GCG_TAG_ELEMENT_GEO"] { --symbol: url("./board-art/tags/Rock.webp"); }
+  & [data-tag="GCG_TAG_ELEMENT_DENDRO"] { --symbol: url("./board-art/tags/Grass.webp"); }
+  & [data-tag="GCG_TAG_WEAPON_SWORD"] { --symbol: url("./board-art/tags/Sword.webp"); }
+  & [data-tag="GCG_TAG_WEAPON_CLAYMORE"] { --symbol: url("./board-art/tags/Claymore.webp"); }
+  & [data-tag="GCG_TAG_WEAPON_BOW"] { --symbol: url("./board-art/tags/Bow.webp"); }
+  & [data-tag="GCG_TAG_WEAPON_POLE"] { --symbol: url("./board-art/tags/Polearm.webp"); }
+  & [data-tag="GCG_TAG_WEAPON_CATALYST"] { --symbol: url("./board-art/tags/Catalyst.webp"); }
+  & [data-tag="GCG_TAG_NATION_MONDSTADT"] { --symbol: url("./board-art/tags/Mondstadt.webp"); }
+  & [data-tag="GCG_TAG_NATION_LIYUE"] { --symbol: url("./board-art/tags/Liyue.webp"); }
+  & [data-tag="GCG_TAG_NATION_INAZUMA"] { --symbol: url("./board-art/tags/Inazuma.webp"); }
+  & [data-tag="GCG_TAG_NATION_SUMERU"] { --symbol: url("./board-art/tags/Sumeru.webp"); }
+  & [data-tag="GCG_TAG_NATION_FONTAINE"] { --symbol: url("./board-art/tags/Fontaine.webp"); }
+  & [data-tag="GCG_TAG_NATION_NATLAN"] { --symbol: url("./board-art/tags/Natlan.webp"); }
+  & [data-tag="GCG_TAG_NATION_NODKRAI"] { --symbol: url("./board-art/tags/NodKrai.webp"); }
+  & [data-tag="GCG_TAG_NATION_COSMIC_CALAMITY"] { --symbol: url("./board-art/tags/CosmicCalamity.webp"); }
+  & [data-tag="GCG_TAG_CAMP_FATUI"] { --symbol: url("./board-art/tags/Fatui.webp"); }
+  & [data-tag="GCG_TAG_CAMP_HILICHURL"] { --symbol: url("./board-art/tags/Hili.webp"); }
+  & [data-tag="GCG_TAG_CAMP_MONSTER"] { --symbol: url("./board-art/tags/Monster.webp"); }
+  & [data-tag="GCG_TAG_CAMP_KAIRAGI"] { --symbol: url("./board-art/tags/Kairagi.webp"); }
+  & [data-tag="GCG_TAG_CAMP_EREMITE"] { --symbol: url("./board-art/tags/Eremite.webp"); }
+  & [data-tag="GCG_TAG_CAMP_SACREAD"] { --symbol: url("./board-art/tags/Sacred.webp"); }
+  & [data-tag="GCG_TAG_ARKHE_OUSIA"] { --symbol: url("./board-art/tags/Ousia.webp"); }
+  & [data-tag="GCG_TAG_ARKHE_PNEUMA"] { --symbol: url("./board-art/tags/Pneuma.webp"); }
+  & :is(
+    [data-tag="GCG_TAG_ELEMENT_CRYO"],
+    [data-tag="GCG_TAG_ELEMENT_HYDRO"],
+    [data-tag="GCG_TAG_ELEMENT_PYRO"],
+    [data-tag="GCG_TAG_ELEMENT_ELECTRO"],
+    [data-tag="GCG_TAG_ELEMENT_ANEMO"],
+    [data-tag="GCG_TAG_ELEMENT_GEO"],
+    [data-tag="GCG_TAG_ELEMENT_DENDRO"],
+    [data-tag="GCG_TAG_WEAPON_SWORD"],
+    [data-tag="GCG_TAG_WEAPON_CLAYMORE"],
+    [data-tag="GCG_TAG_WEAPON_BOW"],
+    [data-tag="GCG_TAG_WEAPON_POLE"],
+    [data-tag="GCG_TAG_WEAPON_CATALYST"],
+    [data-tag="GCG_TAG_NATION_MONDSTADT"],
+    [data-tag="GCG_TAG_NATION_LIYUE"],
+    [data-tag="GCG_TAG_NATION_INAZUMA"],
+    [data-tag="GCG_TAG_NATION_SUMERU"],
+    [data-tag="GCG_TAG_NATION_FONTAINE"],
+    [data-tag="GCG_TAG_NATION_NATLAN"],
+    [data-tag="GCG_TAG_NATION_NODKRAI"],
+    [data-tag="GCG_TAG_NATION_COSMIC_CALAMITY"],
+    [data-tag="GCG_TAG_CAMP_FATUI"],
+    [data-tag="GCG_TAG_CAMP_HILICHURL"],
+    [data-tag="GCG_TAG_CAMP_MONSTER"],
+    [data-tag="GCG_TAG_CAMP_KAIRAGI"],
+    [data-tag="GCG_TAG_CAMP_EREMITE"],
+    [data-tag="GCG_TAG_CAMP_SACREAD"],
+    [data-tag="GCG_TAG_ARKHE_OUSIA"],
+    [data-tag="GCG_TAG_ARKHE_PNEUMA"]
+  ) {
+    width: 1.65em;
+    height: 1.65em;
+    padding: 0;
+    background: #364250;
+    border-radius: 50%;
+    overflow: hidden;
+    color: transparent;
+    white-space: nowrap;
+    &::before {
+      content: "";
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #acbfd5;
+      mask: var(--symbol) center / contain no-repeat;
+    }
+  }
+}

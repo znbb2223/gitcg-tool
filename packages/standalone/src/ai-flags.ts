@@ -55,7 +55,7 @@ export const DEFAULT_AI_FLAGS: AiFlags = {
 /** 预设：只改组件组合，不改用户的历史选择细节 */
 export const AI_PRESETS: Record<
   Exclude<AiPreset, "custom">,
-  Pick<AiFlags, "search" | "memory" | "priors" | "valueNet" | "valueTable" | "policyNet" | "bayes">
+  Omit<AiFlags, "preset" | "dmc">
 > = {
   saver: {
     search: { enabled: false, budgetMs: 0 },

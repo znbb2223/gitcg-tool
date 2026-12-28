@@ -17,9 +17,7 @@
 import { PbPhaseType } from "@gi-tcg/typings";
 import type { RoundAndPhaseNotificationInfo } from "../mutations";
 import {
-  createEffect,
-  createMemo,
-  createSignal,
+  createMemo, createSignal, createEffect, onCleanup,
   Match,
   Show,
   Switch,
@@ -29,6 +27,7 @@ import { useUiContext } from "../hooks/context";
 export interface RoundAndPhaseNotificationProps {
   class?: string;
   who: 0 | 1;
+  ended: boolean[];
   roundNumber: number;
   currentTurn: 0 | 1;
   info: RoundAndPhaseNotificationInfo;
@@ -46,21 +45,36 @@ export function RoundAndPhaseNotification(
     [PbPhaseType.INIT_HANDS]: "",
     [PbPhaseType.GAME_END]: "",
   }));
-  const opp = createMemo(() => props.who !== props.info.who);
-  const [isFirst, setIsFirst] = createSignal(true);
-  createEffect(
-    () => props.info,
-    (info) => {
-      // 宣布回合结束总是先手方先宣布，随后后手方宣布，周而复始
-      if (info.value === "declareEnd") {
-        setIsFirst((prev) => !prev);
-      }
-    },
-  );
+  type Cue = { kind: "action" | "declareEnd"; away: boolean; first: boolean };
+  const [cue, setCue] = createSignal<Cue | null>(null);
+  const waiting: Cue[] = [];
+  let timer: number | undefined;
+  const play = () => {
+    const next = waiting.shift();
+    setCue(next ?? null);
+    timer = next ? window.setTimeout(play, next.kind === "declareEnd" ? 900 : 700) : undefined;
+  };
+  createEffect(() => props.info, (info) => {
+    if (info.showRound) {
+      window.clearTimeout(timer);
+      timer = undefined;
+      waiting.length = 0;
+      setCue(null);
+    }
+    if (info.value === "action" || info.value === "declareEnd") {
+      const away = props.who !== info.who;
+      waiting.push({kind: info.value, away, first: !props.ended[away ? props.who : 1 - props.who]});
+      if (timer === undefined) { play(); }
+    }
+  });
+  onCleanup(() => window.clearTimeout(timer));
+  const opp = () => cue()?.away;
+  const firstEnd = () => cue()?.first;
+  const zh = () => t("phase.myActionTurn") === "我方行动";
   return (
     <>
       <Switch>
-        <Match when={typeof props.info.value === "number"}>
+        <Match when={!cue() && typeof props.info.value === "number"}>
           <div
             class={[
               "w-210 h-6 text-center line-height-4.5 text-#f5ebd2 font-bold text-3.5 pointer-events-none select-none action-hint phase-notification",
@@ -68,12 +82,12 @@ export function RoundAndPhaseNotification(
             ]}
             data-delay={props.info.showRound}
           >
-            {phaseText()[props.info.value as PbPhaseType]}
+            <span>{phaseText()[props.info.value as PbPhaseType]}</span>
           </div>
         </Match>
         <Match
           when={
-            props.info.value === "action" || props.info.value === "declareEnd"
+            cue() !== null
           }
         >
           <div
@@ -81,13 +95,15 @@ export function RoundAndPhaseNotification(
               "w-210 h-6 text-center line-height-6 font-bold text-3.5 pointer-events-none select-none action-hint-who action-notification",
               props.class,
             ]}
-            data-opp={opp()}
+            data-opp={opp() ? "yes" : "no"}
+            data-end={cue()?.kind === "declareEnd" ? "yes" : "no"}
           >
-            {t(
-              `phase.${opp() ? "opp" : "my"}${props.info.value === "action" ? "ActionTurn" : "DeclareEndTurn"}`,
-            )}
-            <Show when={props.info.value === "declareEnd" && !isFirst()}>
-              {t("phase.gainFirst")}
+            <span>{zh() ? (cue()?.kind === "action"
+              ? (opp() ? "对方行动…" : "我方行动")
+              : (opp() ? "对方宣布回合结束" : "你宣布回合结束"))
+              : t(`phase.${opp() ? "opp" : "my"}${cue()?.kind === "action" ? "ActionTurn" : "DeclareEndTurn"}`)}</span>
+            <Show when={cue()?.kind === "declareEnd" && firstEnd()}>
+              <small>{zh() ? (opp() ? "对方获得先手" : "你获得先手") : t("phase.gainFirst")}</small>
             </Show>
           </div>
         </Match>
@@ -98,10 +114,10 @@ export function RoundAndPhaseNotification(
             "w-210 h-6 text-center line-height-6 font-bold text-3.5 pointer-events-none select-none action-hint-who round-notification",
             props.class,
           ]}
-          data-opp={props.currentTurn !== props.who}
+          data-opp={props.currentTurn !== props.who ? "yes" : "no"}
         >
           <div class="h-18 w-36 rounded-t-full font-bold text-3 line-height-none pt-14 mt--18 mx-auto round-hint-who">
-            {t("phase.round", { round: props.roundNumber })}
+            {zh() ? `回合 ${props.roundNumber}` : t("phase.round", { round: props.roundNumber })}
           </div>
           {t(
             props.currentTurn === props.who

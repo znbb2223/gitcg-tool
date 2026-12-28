@@ -20,21 +20,20 @@ import type {
   EvolutionGameRecord,
   LearningData,
 } from "@gi-tcg/ai";
-import { GAME_VERSION } from "@gi-tcg/ai";
 
 const STORAGE_KEY = "gi-tcg-ai-learning-v1";
 
 /**
- * 读经验：优先本地存档；没有（或样本比内置种子少）就用内置种子。
+ * 读经验：优先本地存档；没有时才用内置种子。
  * 内置种子是离线跑出来的经验，保证 AI 一开局就不是"白板"。
  */
 function withVersion(learning: LearningData): LearningData {
   if (!learning.gameVersion) {
-    learning.gameVersion = GAME_VERSION;
+    learning.gameVersion = "unknown";
   }
   if (!learning.versions) {
     learning.versions = {
-      [GAME_VERSION]: {
+      [learning.gameVersion]: {
         games: learning.games,
         wins: 0,
         draws: 0,
@@ -54,11 +53,7 @@ export function loadLearning(): LearningData | null {
     if (parsed?.kind !== "gi-tcg-ai-learning" || parsed.version !== 1) {
       return withVersion(structuredClone(EXPERIENCE_SEED));
     }
-    return withVersion(
-      parsed.games >= EXPERIENCE_SEED.games
-        ? parsed
-        : structuredClone(EXPERIENCE_SEED),
-    );
+    return withVersion(parsed);
   } catch {
     return withVersion(structuredClone(EXPERIENCE_SEED));
   }

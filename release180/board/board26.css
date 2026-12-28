@@ -1,0 +1,27 @@
+@keyframes spin26{0%,100%{background-image:url(roll26.webp);background-size:2500% 800%}from{background-position-x:0%}to{background-position-x:100%}}
+@keyframes reroll26{0%,100%{background-image:url(roll26.webp);background-size:2500% 800%}from{background-position-x:100%}to{background-position-x:0%}}
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-finish]{
+ & .result26{box-shadow:0 0 0 150vmax #000d;pointer-events:auto}
+ & .result26>div:first-child{margin:0 0 .8rem}
+ & .review26,& .back26{background:#f9e9c9;color:#483b2b;border-radius:4rem;padding:.58rem 1.55rem;font-weight:700;font-size:1rem}
+ & .review26{margin-bottom:.52rem}
+ & .back26{font-size:1.15rem;padding:.68rem 1.25rem}
+ &[data-finish=review] :is(.declare-end-marker,.confirm25,.action-hint,.action-notification,.round-notification){display:none!important}
+ & .reroll-view{position:relative;container-type:size;overflow:visible}
+ & .reroll-grid{position:absolute;inset:0;width:100%;height:100%;margin:0;translate:none;display:block;pointer-events:none}
+ & .reroll-grid .reroll-die{position:absolute;left:50%;top:50%;width:17.2cqh;height:17.2cqh;margin:-8.6cqh;transform:translate(var(--dx),var(--dy)) scale(var(--size));transition:transform .39s cubic-bezier(.22,.75,.22,1);z-index:var(--order);pointer-events:auto}
+ & .reroll-die[data-element]::before{inset:-5.51%;background:url(positions26.webp) var(--slot) var(--strip)/800% 800% no-repeat;filter:drop-shadow(0 .15rem .15rem #0008)}
+ & [data-element=cryo]{--strip:0%} & [data-element=hydro]{--strip:14.285714%} & [data-element=pyro]{--strip:28.571429%} & [data-element=electro]{--strip:42.857143%} & [data-element=anemo]{--strip:57.142857%} & [data-element=geo]{--strip:71.428571%} & [data-element=dendro]{--strip:85.714286%} & [data-element=omni]{--strip:100%}
+ & .reroll-die[data-reroll=yes]::after{display:none}
+ & [data-cast=idle] .reroll-die[data-reroll=yes]::before{filter:drop-shadow(.085rem 0 #fff2aa) drop-shadow(-.085rem 0 #fff2aa) drop-shadow(0 .08rem #fff2aa) drop-shadow(0 -.08rem #fff2aa) drop-shadow(0 0 .24rem #ffcf6188)}
+ & .reroll-view .phase-heading{position:absolute;top:10.7%;margin:0}
+ & .reroll-view>button{position:absolute;top:84.7%;translate:0 -50%;margin:0;width:11.5rem;height:2.88rem;scale:.875}
+ & .reroll-view:not([data-cast=idle]) :is(.phase-heading,button),&:has(.reroll-view:not([data-cast=idle])) .board-overlay{display:none!important}
+ & .reroll-view:not([data-cast=idle]) .reroll-die{pointer-events:none}
+ & [data-flight=keep]::before{filter:brightness(.8) drop-shadow(0 .1rem .15rem #0009)}
+ @media(prefers-reduced-motion:no-preference){
+ & .reroll-die[data-flight=start]::before{animation:spin26 .22s steps(24) 3;animation-delay:var(--lag)}
+ & [data-cast=roll] .reroll-die[data-flight=throw]::before{animation:reroll26 .22s steps(24) 3;animation-delay:var(--lag);filter:drop-shadow(0 .24rem .22rem #15110dcc)}
+ }
+}
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-finish] .character-face .grid:has(> .skirk-foreground)>img{width:.70rem!important;height:2.88rem!important;max-width:none;max-height:none;translate:.04rem .05rem}

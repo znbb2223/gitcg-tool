@@ -1,0 +1,29 @@
+@media (orientation: landscape){
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view][data-special-visible]{
+ &[data-hand-expanded=yes] .card[data-card-area=myHand]{--badge-ratio:calc(5.25 / 4.58)}
+ & .current-turn-hint{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:.56rem;width:8.35rem;height:2rem;padding:0 .6rem 0 .3rem;background:linear-gradient(90deg,#59422685,#442f1eb3);color:#e8decf;font-size:1.06rem;line-height:1;box-shadow:inset 0 0 .13rem #e9c27538}
+ & .current-turn-hint::before{content:'';width:1.5rem;height:1.5rem;margin:0;background:url('star20.svg') center/contain no-repeat;filter:drop-shadow(0 0 .15rem #ffbe4e99)}
+ & .board-controls:has(.preview-toggle){gap:1.13rem;translate:.14rem -.06rem}
+ & .preview-toggle{position:relative;display:grid;place-items:center;box-sizing:border-box;width:2.84rem;height:2.84rem;border:0;background:radial-gradient(circle,#f5eddb 0 51%,#e1d1b9 53% 59%,#b49975 61% 70%,transparent 71%);box-shadow:0 .06rem .18rem #24140873}
+ &[data-special-visible=yes] .preview-toggle img{content:url('eye20.svg')!important;position:absolute;width:67%;height:67%;inset:16.5%;margin:0}
+ & .card[data-pile-layer]>.card-back{filter:brightness(.79) saturate(.83)}
+ &[data-board-view=switchHands][data-special-visible=yes] .card[data-pile-layer]>.card-back{filter:brightness(.45) saturate(.83)}
+ & .card[data-card-area=myPile]>.card-back{content:url('navy20.webp')!important}
+ & .card:is([data-card-area=switching],[data-card-area=myHand],[data-card-area=dragging])>.object-cover+img,& .character-face .character-rim:not([data-defeated]){content:url('rim20.svg')!important;filter:none!important}
+ & .card[data-card-area=switching]{translate:0 0 2.26rem}
+ & .card[data-card-area=switching]>.object-cover+img{scale:1.04!important}
+ & .card[data-card-area=switching]>.object-cover{scale:.52!important;translate:-.105rem -.18rem!important}
+ & .card[data-card-area=switching]>.absolute.z-20{scale:.846!important;top:-.26rem!important;left:.24rem!important}
+ & .card[data-card-area=switching] [data-color=normal]{font-size:1.53rem!important}
+ &[data-hand-expanded=no] .card[data-card-area=myHand]{width:4.58rem;height:7.85rem;translate:.335rem 0}
+ &[data-hand-expanded=no] .card[data-card-area=myHand]>.object-cover{scale:.436!important}
+ &[data-hand-expanded=no] .card[data-card-area=myHand]>.object-cover+img{width:100%;height:100%}
+ &[data-hand-expanded] .card[data-card-area=myHand]>.absolute.z-20{scale:calc(.778 * var(--badge-ratio,1));left:calc(.32rem * var(--badge-ratio,1));top:calc(-.06rem * var(--badge-ratio,1));transform-origin:top center}
+ &[data-hand-expanded] .card[data-card-area=myHand]>.absolute.z-20>div::before{content:'';grid-area:1/1;background:#a08560;clip-path:polygon(50% 0,94% 25%,94% 75%,50% 100%,6% 75%,6% 25%)}
+ &[data-hand-expanded] .card[data-card-area=myHand]>.absolute.z-20 img{scale:.88}
+ &[data-hand-expanded] .card[data-card-area=myHand] [data-color]{position:relative;z-index:2;font-size:1.35rem}
+ &[data-opening-select=yes] .transition-transform:has(>.character-face[data-opponent=no][data-clickable]){translate:0 0 -2rem}
+ &[data-opening-select=yes] .character-face[data-opponent=no][data-clickable]{border-radius:.21rem;outline:none;box-shadow:0 0 .065rem .07rem #fff6c4,0 0 .28rem .065rem #ffdf86d9,0 0 .64rem .11rem #ffc96866}
+ &[data-opening-select=yes] .character-face[data-opponent=no][data-clickable] .character-rim{filter:brightness(1.21) saturate(.86)!important}
+}
+}

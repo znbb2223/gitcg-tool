@@ -42,10 +42,12 @@ import {
   type Accessor,
 } from "solid-js";
 import type { ComponentProps, JSX } from "@solidjs/web";
-import { funnel } from "remeda";
+import { localPoint } from "../portable-geometry/board";
 import {
   ACTION_OUTLINED_Z,
+  CARD_HEIGHT,
   CARD_WIDTH,
+  dropRegion,
   DRAGGING_Z,
   FOCUSING_HANDS_Z,
   getCharacterAreaPos,
@@ -53,7 +55,6 @@ import {
   getHandCardBlurredPos,
   getHandCardFocusedPos,
   getHandHintPos,
-  getOppHandCardFocusedPos,
   getPileHintPos,
   getPilePos,
   getShowingCardPos,
@@ -116,16 +117,20 @@ import { TuningArea } from "./TuningArea";
 import { RerollDiceView } from "./RerollDiceView";
 import { SelectCardView } from "./SelectCardView";
 import { SelectOptionView } from "./SelectOptionView";
-import type { SelectOptionRequest } from "@gi-tcg/typings";
+import type {
+  PbSkillInfo,
+  ReadonlyDiceRequirement,
+  SelectOptionRequest,
+} from "@gi-tcg/typings";
 import { SwitchHandsView } from "./SwitchHandsView";
 import { HistoryPanel } from "./HistoryViewer";
 import { CurrentTurnHint } from "./CurrentTurnHint";
 import {
+  BoardOptions,
   SpecialViewToggleButton,
   HistoryToggleButton,
-  ExitButton,
-  FullScreenToggleButton,
 } from "./FunctionButtonGroup";
+import { Dice, DICE_COLOR } from "./Dice";
 import { createAlert } from "./Alert";
 import { createMessageBox } from "./MessageBox";
 import { TimerCapsule, TimerAlert } from "./Timer";
@@ -141,6 +146,7 @@ export interface CardInfo {
   id: number;
   data: PbEntityState;
   kind: CardArea | "switching" | "animating" | "dragging";
+  pileLayer?: number;
   uiState: CardUiState;
   enableShadow: boolean;
   enableTransition: boolean;
@@ -154,7 +160,6 @@ export interface DraggingCardInfo {
   position: Accessor<Pos>;
   status: "start" | "moving" | "end";
   tuneStep: ElementalTuningActionStep | null;
-  updatePos: (e: PointerEvent) => Pos;
 }
 
 export interface CharacterInfo {
@@ -230,13 +235,18 @@ export interface NotificationBoxInfo {
   skillType: PbSkillType | "overloaded" | null;
 }
 
+export type DiceOrSpecialEnergyRequirement = ReadonlyMap<
+  DiceType | string,
+  number
+>;
+
 export interface SkillInfo {
   id: number | "switchActive";
-  cost: PbDiceRequirement[];
-  realCost?: PbDiceRequirement[];
+  cost: DiceOrSpecialEnergyRequirement;
+  realCost?: DiceOrSpecialEnergyRequirement;
   step: ClickSkillButtonActionStep | ClickSwitchActiveButtonActionStep | null;
   isTechnique?: boolean;
-  energy?: number;
+  currentEnergy?: number;
 }
 
 export interface ChessboardData extends ParsedMutation {
@@ -357,6 +367,7 @@ function calcCardsInfo(
         id: card.id,
         data: card,
         kind: opp ? "oppPile" : "myPile",
+        pileLayer: i,
         uiState: {
           type: "cardStatic",
           isAnimating: false,
@@ -382,7 +393,6 @@ function calcCardsInfo(
       (a, b) => a.definitionId - b.definitionId,
     );
     const totalHandCardCount = handCard.length;
-    const skillCount = player.initiativeSkill.length;
 
     const isFocus =
       (!opp && myHandState === "focusing") ||
@@ -425,20 +435,20 @@ function calcCardsInfo(
           hoveringHandIndex,
         );
       } else if (opp && hasOppChessboard && oppHandState === "focusing") {
-        [x, y] = getOppHandCardFocusedPos(
+        [x, y] = getHandCardFocusedPos(
           size,
           totalHandCardCount,
           i,
           hoveringHandIndex,
+          true,
         );
       } else {
         [x, y] = getHandCardBlurredPos(
           size,
           opp,
-          ctx.myHandState !== "hidden",
+          (opp ? ctx.oppHandState : ctx.myHandState) !== "hidden",
           totalHandCardCount,
           i,
-          skillCount,
         );
         if (opp && hasOppChessboard) {
           x -= MINIMUM_WIDTH / 6;
@@ -456,7 +466,7 @@ function calcCardsInfo(
             x,
             y,
             z,
-            ry,
+            ry: isSwitching ? 0 : ry,
             rz: 0,
           },
           draggingEndAnimation: false,
@@ -632,6 +642,7 @@ function rerenderChildren(opt: {
   draggingHand: DraggingCardInfo | null;
   data: ChessboardData;
   previewData: ParsedPreviewData;
+  openingSlots: readonly number[];
   availableSteps: ActionStep[];
   hasOppChessboard: boolean;
 }): ChessboardChildren {
@@ -694,7 +705,22 @@ function rerenderChildren(opt: {
     triggeringEntities: data.triggeringEntities,
   });
 
-  if (animatingCards.length > 0) {
+  const lockRow = myHandState === "switching" && opt.openingSlots.length === 5;
+  const pinRow = (cards: CardInfo[]) => {
+    const row = cards.filter(card => card.kind === "switching");
+    const empty = opt.openingSlots.flatMap((id, i) => row.some(card => card.id === id) ? [] : [i]);
+    for (const card of row) {
+      const original = opt.openingSlots.indexOf(card.id);
+      const slot = original < 0 ? empty.shift() : original;
+      if (slot !== undefined && card.uiState.type === "cardStatic") {
+        const [x,y] = getShowingCardPos(size, 5, slot);
+        Object.assign(card.uiState.transform, {x,y});
+      }
+    }
+  };
+  if (lockRow) { pinRow(currentCards); }
+  const dealing = state.phase === PbPhaseType.INIT_HANDS && !opt.openingSlots.length && !opt.hasOppChessboard;
+  if (animatingCards.length > 0 && !dealing) {
     const previousCards = calcCardsInfo(previousState, {
       who: opt.who,
       size,
@@ -706,6 +732,7 @@ function rerenderChildren(opt: {
       hasOppChessboard: hasOppChessboard,
       triggeringEntities: data.triggeringEntities,
     });
+    if (lockRow) { pinRow(previousCards); }
     const showingCards = Map.groupBy(animatingCards, (x) => x.delay);
     let totalDelayMs = 0;
     for (const d of showingCards
@@ -734,6 +761,7 @@ function rerenderChildren(opt: {
         const endIndex = currentCards.findIndex(
           (card) => card.id === animatingCard.data.id,
         );
+        const targetKind = currentCards[endIndex]?.kind;
         let endTransform: Transform | null = null;
         if (endIndex !== -1) {
           endTransform = (currentCards[endIndex].uiState as CardStaticUiState)
@@ -763,12 +791,15 @@ function rerenderChildren(opt: {
           end: endTransform,
           delayMs: totalDelayMs,
         });
-        currentDurationMs = Math.max(currentDurationMs, animation.durationMs);
+        const opening = myHandState === "switching" && previousState.phase === PbPhaseType.INIT_HANDS;
+        const exchange = opening && (start?.kind === "switching" || targetKind === "switching" || start?.kind === "oppHand" || targetKind === "oppHand");
+        const travel = exchange ? { ...animation, durationMs: 880, delayMs: totalDelayMs + currentAnimatingCards.indexOf(animatingCard)*65 } : animation;
+        currentDurationMs = Math.max(currentDurationMs, travel.durationMs + travel.delayMs - totalDelayMs);
         currentCards.push({
           id: animatingCard.data.id,
           data: animatingCard.data,
           kind: "animating",
-          uiState: animation,
+          uiState: travel,
           enableShadow: true,
           enableTransition: false,
           playStep: null,
@@ -780,6 +811,13 @@ function rerenderChildren(opt: {
     }
   }
 
+  if (lockRow) {
+    for (const kind of ["myPile", "oppPile"]) {
+      currentCards.filter(card => card.kind === kind).forEach((card, pileLayer) => {
+        Object.assign(card, {pileLayer});
+      });
+    }
+  }
   let entityAnimationDuration = 500;
   let currentEntities = calcEntitiesInfo(state, {
     who: opt.who,
@@ -943,7 +981,7 @@ function rerenderChildren(opt: {
   }
 
   if (data.roundAndPhase.value !== null) {
-    const duration = data.roundAndPhase.showRound ? 1300 : 500;
+    const duration = typeof data.roundAndPhase.value === "number" ? (data.roundAndPhase.showRound ? 900 : 0) + 820 : 500;
     animationPromises.push(
       new Promise((resolve) => setTimeout(resolve, duration)),
     );
@@ -980,9 +1018,7 @@ function rerenderChildren(opt: {
   const tuningArea: TuningAreaInfo = {
     draggingHand,
     get cardHovering() {
-      const [draggingX = Number.NEGATIVE_INFINITY] =
-        draggingHand?.position() ?? [];
-      return draggingX + CARD_WIDTH > tuningAreaX;
+      return !!draggingHand && dropRegion(size, draggingHand) === "tune";
     },
     transform: {
       x: tuningAreaX,
@@ -1027,10 +1063,14 @@ type SelectingItem = (
 ) & { showImage?: boolean };
 
 export function Chessboard(props: ChessboardProps) {
+  const ended = () => props.data.state.phase === PbPhaseType.GAME_END;
+  const [review, setReview] = createSignal(false);
+  const play: StepActionStateHandler = (step, dice) => !ended() && !!props.onStepActionState?.(step, dice);
   const elProps = omit(
     props,
     "who",
     "rotation",
+    "spread",
     "autoHeight",
     "timer",
     "myPlayerInfo",
@@ -1057,6 +1097,9 @@ export function Chessboard(props: ChessboardProps) {
   );
   let chessboardElement!: HTMLDivElement;
   const [transformScale, setTransformScale] = createSignal(1);
+  const [uiZoom, setUiZoom] = createSignal(
+    typeof window !== "undefined" ? window.innerHeight / 540 : 2,
+  );
 
   const { assetsManager, locale, t } = useUiContext();
   const { CardDataViewer, ...dataViewerController } = createCardDataViewer({
@@ -1124,21 +1167,43 @@ export function Chessboard(props: ChessboardProps) {
     }
   });
 
-  const [height, setHeight] = createSignal(0);
-  const [width, setWidth] = createSignal(0);
+  const [boardSize, setBoardSize] = createSignal<Size>([99, 220, {
+    mobile: false, handLeft: 0, handRight: 220, topRight: 198,
+  }]);
   const onResize = () => {
+    if (!chessboardElement?.isConnected) {
+      return;
+    }
     const unit = unitInPx();
     // 宿主可注入虚拟尺寸（宽度 = 视口宽 ÷ 等比缩放），让 layout.ts 按目标宽高比重新排布
     const virtual = (
       window as { __GI_VIRTUAL_SIZE?: { height: number; width: number } }
     ).__GI_VIRTUAL_SIZE;
-    if (virtual && virtual.height > 0 && virtual.width > 0) {
-      setHeight(virtual.height / unit);
-      setWidth(virtual.width / unit);
+    const r = chessboardElement.getBoundingClientRect();
+    if (!r.width || !r.height) {
       return;
     }
-    setHeight(chessboardElement.clientHeight / unit);
-    setWidth(chessboardElement.clientWidth / unit);
+    const box = virtual && virtual.height > 0 && virtual.width > 0 ? virtual : null;
+    const height = (box?.height ?? chessboardElement.clientHeight) / unit;
+    const width = (box?.width ?? chessboardElement.clientWidth) / unit;
+    const mobile = !!props.spread || !!(window as { __GI_CLASSIC_20X9__?: boolean }).__GI_CLASSIC_20X9__;
+    // These edges include the fixed layer's zoom, transforms and safe insets.
+    const edge = (selector: string, side: "left" | "right", fallback: number) => {
+      const el = containerElement.querySelector(selector);
+      if (!mobile || !el || props.rotation || !el.getClientRects().length) {
+        return fallback;
+      }
+      const x = el.getBoundingClientRect()[side];
+      return width * (0.5 + ((x - r.left) / r.width - 0.5) * (1 - ACTION_OUTLINED_Z / PERSPECTIVE));
+    };
+    const handLeft = edge(".player-banner:not([data-opp]) .player-ribbon", "right", 0) + 3;
+    const handRight = edge(".player-skills[data-shown]", "left", width) - 3;
+    const [h, w, old] = boardSize();
+    const topRight = mobile ? width * 0.79 : edge(".board-controls", "left", width) - 9;
+    if (height !== h || width !== w || old.mobile !== mobile ||
+        old.handLeft !== handLeft || old.handRight !== handRight || old.topRight !== topRight) {
+      setBoardSize([height, width, { mobile, handLeft, handRight, topRight }]);
+    }
   };
 
   const [getFocusingHands, setFocusingHands] = createSignal(false);
@@ -1151,12 +1216,7 @@ export function Chessboard(props: ChessboardProps) {
   const canToggleHandFocus = createMemo(
     () => props.data.animatingCards.length === 0,
   );
-  let shouldMoveWhenHandBlurring: PromiseWithResolvers<boolean>;
-
-  const onResizeDebouncer = funnel(onResize, {
-    minQuietPeriodMs: 200,
-  });
-  const resizeObserver = new ResizeObserver(onResizeDebouncer.call);
+  const resizeObserver = new ResizeObserver(onResize);
   const [children, setChildren] = createSignal<ChessboardChildrenUpdate>({
     forceUpdate: true,
     characters: [],
@@ -1166,6 +1226,7 @@ export function Chessboard(props: ChessboardProps) {
     tuningArea: null,
   });
 
+  let openingSlots: number[] = [];
   const getHandState = (
     focusing: boolean,
     viewType: ChessboardViewType,
@@ -1186,7 +1247,8 @@ export function Chessboard(props: ChessboardProps) {
   createEffect(
     () => ({
       who: props.who,
-      size: [height(), width()] as Size,
+      size: boardSize(),
+      openingSlots: props.viewType === "switchHandsEnd" ? openingSlots : [],
       myHandState: getHandState(
         getFocusingHands(),
         props.viewType,
@@ -1195,7 +1257,7 @@ export function Chessboard(props: ChessboardProps) {
       oppHandState: getHandState(
         getOppFocusingHands(),
         "normal",
-        props.actionState,
+        !props.opp || showConfirmButton()?.elementalTuning ? null : props.actionState,
       ),
       hoveringHand: getHoveringHand(),
       draggingHand: getDraggingHand(),
@@ -1312,7 +1374,7 @@ export function Chessboard(props: ChessboardProps) {
             setShowDeclareEndButton(true);
           } else {
             setShowDeclareEndButton(false);
-            props.onStepActionState?.(canDeclareEnd, []);
+            play(canDeclareEnd, []);
           }
         }
       },
@@ -1324,6 +1386,31 @@ export function Chessboard(props: ChessboardProps) {
       (s) => s.type === "clickConfirmButton",
     );
   });
+  // Use the same projected card edge and legal steps for preview and release.
+  const dropFeedback = createMemo(() => {
+    const drag = getDraggingHand();
+    if (drag?.status !== "moving") {
+      return null;
+    }
+    const region = dropRegion(boardSize(), drag);
+    if (!region) {
+      return { region: "return", text: t("ui.buttonCancel") };
+    }
+    const step = findDropStep(region, drag.id);
+    return {
+      region: step?.playable ? region : "blocked",
+      text: !step?.playable ? t("action.disabled")
+        : region === "tune" ? t("action.confirmButtonElementalTuning")
+        : t("action.confirmButtonPlayCard"),
+    };
+  });
+  function findDropStep(region: "tune" | "play", id: number) {
+    const type = region === "tune" ? "elementalTuning" : "playCard";
+    return props.actionState?.availableSteps.find(
+      (step): step is ElementalTuningActionStep | PlayCardActionStep =>
+        step.type === type && step.cardId === id,
+    );
+  }
 
   const playerInfoPropsOf = (who: 0 | 1): PlayerInfoProps => {
     const player = props.data.state.player[who];
@@ -1340,6 +1427,7 @@ export function Chessboard(props: ChessboardProps) {
   const oppDice = createMemo(
     () => props.data.state.player[flip(props.who)].dice as DiceType[],
   );
+  const showOppDice = createMemo(() => !!props.opp || oppDice().some(Boolean));
   const findSkillStep = (
     steps: ActionStep[],
     id: SkillInfo["id"],
@@ -1359,36 +1447,56 @@ export function Chessboard(props: ChessboardProps) {
       (char) => char.id === player.activeCharacterId,
     );
   };
-  const energyPercentage = (who: 0 | 1): number => {
-    const { energy = 0, maxEnergy = 1 } = activeCharacter(who)?.data ?? {};
-    return Math.min(energy / maxEnergy, 1);
+
+  const includesSpecialEnergyDice = (
+    specialEnergyName: string | undefined,
+    cost: ReadonlyDiceRequirement,
+  ): DiceOrSpecialEnergyRequirement => {
+    const result = new Map<DiceType | string, number>(cost);
+    const specialEnergyValue = result.get(DiceType.SpecialEnergy);
+    if (!specialEnergyName || typeof specialEnergyValue === "undefined") {
+      return result;
+    }
+    result.delete(DiceType.SpecialEnergy);
+    result.set(specialEnergyName, specialEnergyValue);
+    return result;
+  };
+  const buildSkillInfo = (
+    actionState: ActionState | null | undefined,
+    activeCh: PbCharacterState | undefined,
+    skill: PbSkillInfo,
+  ) => {
+    const steps = actionState?.availableSteps ?? [];
+    const definitionCost = new Map(
+      skill.definitionCost.map((c) => [c.type as DiceType, c.count]),
+    );
+    const realCost = actionState?.realCosts.skills.get(skill.definitionId);
+    return {
+      id: skill.definitionId,
+      cost: includesSpecialEnergyDice(
+        activeCh?.specialEnergyName,
+        definitionCost,
+      ),
+      realCost: realCost
+        ? includesSpecialEnergyDice(activeCh?.specialEnergyName, realCost)
+        : void 0,
+      step: findSkillStep(steps, skill.definitionId),
+      isTechnique: isTechnique(skill.definitionId),
+      currentEnergy: activeCh?.energy,
+    };
   };
   const mySkills = createMemo<SkillInfo[]>(() => {
-    const actionState = props.actionState;
-    const steps = actionState?.availableSteps ?? [];
-    const realCosts = actionState?.realCosts.skills;
-    return props.data.state.player[props.who].initiativeSkill.map((sk) => ({
-      id: sk.definitionId,
-      cost: sk.definitionCost,
-      realCost: realCosts?.get(sk.definitionId),
-      step: findSkillStep(steps, sk.definitionId),
-      isTechnique: isTechnique(sk.definitionId),
-      energy: energyPercentage(props.who),
-    }));
+    const activeCh = activeCharacter(props.who)?.data;
+    return props.data.state.player[props.who].initiativeSkill.map<SkillInfo>(
+      (sk) => buildSkillInfo(props.actionState, activeCh, sk),
+    );
   });
   const oppSkills = createMemo<SkillInfo[]>(() => {
-    const actionState = props.opp?.actionState;
-    const steps = actionState?.availableSteps ?? [];
-    const realCosts = actionState?.realCosts.skills;
+    const activeCh = activeCharacter(flip(props.who))?.data;
     return (
-      props.opp?.initiativeSkills.map((sk) => ({
-        id: sk.definitionId,
-        cost: sk.definitionCost,
-        realCost: realCosts?.get(sk.definitionId),
-        step: findSkillStep(steps, sk.definitionId),
-        isTechnique: isTechnique(sk.definitionId),
-        energy: energyPercentage(flip(props.who)),
-      })) ?? []
+      props.opp?.initiativeSkills.map<SkillInfo>((sk) =>
+        buildSkillInfo(props.opp?.actionState, activeCh, sk),
+      ) ?? []
     );
   });
   const switchActiveStep = createMemo(() =>
@@ -1419,6 +1527,7 @@ export function Chessboard(props: ChessboardProps) {
       "rerollDice",
       "rerollDiceEnd",
       "switchHands",
+      "switchHandsEnd",
       "selectCard",
       "selectOption",
     ].includes(props.viewType),
@@ -1464,6 +1573,21 @@ export function Chessboard(props: ChessboardProps) {
 
   const [switchedCards, setSwitchedCards] = createSignal<number[]>([]);
   const [showHistory, setShowHistory] = createSignal(false);
+  createEffect(ended, (finished) => {
+    if (!finished) { return; }
+    setReview(false);
+    setShowHistory(false);
+    setSelectingItem(null);
+    setFocusingHands(false);
+  });
+  createEffect(
+    () => [transformScale(), uiZoom(), showSkillButtons(), mySkills().length, switchActiveStep(),
+      displayUiComponents(), props.spread, props.viewType],
+    () => {
+      const frame = requestAnimationFrame(onResize);
+      return () => cancelAnimationFrame(frame);
+    },
+  );
   const onCardClick = (
     e: MouseEvent,
     currentTarget: HTMLElement,
@@ -1509,63 +1633,130 @@ export function Chessboard(props: ChessboardProps) {
       });
     }
   };
-  const onCardPointerDown = async (
+  // Capture immediately, including the first 100 ms of a compact-hand press.
+  // Movement is latched; returning to the origin never turns a drag into a tap.
+  let press: {
+    id: number;
+    pointer: number;
+    target: HTMLElement;
+    timer: number;
+    move: (event: PointerEvent) => DraggingCardInfo | null;
+    expand: () => void;
+    wasOpen: boolean;
+  } | null = null;
+  const releasePress = () => {
+    const active = press;
+    press = null;
+    if (active) {
+      clearTimeout(active.timer);
+      if (active.target.hasPointerCapture(active.pointer)) {
+        active.target.releasePointerCapture(active.pointer);
+      }
+    }
+    return active;
+  };
+  let blankTouch: PointerEvent | null = null;
+  let handledTouch: number | null = null;
+  const cancelPress = () => {
+    blankTouch = null;
+    const active = releasePress();
+    if (!active) {
+      return;
+    }
+    setDraggingHand(null);
+    setSelectingItem(null);
+    setHoveringHand(null);
+    setFocusingHands(active.wasOpen);
+    setShowCardHint((hints) => { hints.myHand = null; });
+  };
+  const onCardPointerCancel = (e: PointerEvent) => {
+    if (press?.pointer === e.pointerId) {
+      cancelPress();
+    }
+  };
+  createEffect(
+    () => [props.data.state, props.viewType, props.rotation, props.actionState?.showHands, showHistory()],
+    () => cancelPress(),
+  );
+  const onCardPointerDown = (
     e: PointerEvent,
     currentTarget: HTMLElement,
     cardInfo: CardInfo,
   ) => {
+    if (press || e.button !== 0 || !e.isPrimary) {
+      return;
+    }
     setShowDeclareEndButton(false);
     if (cardInfo.kind === "myHand" && cardInfo.uiState.type === "cardStatic") {
-      props.onStepActionState?.(CANCEL_ACTION_STEP, []);
-      // 弥补收起手牌时选中由于 z 的差距而导致的视觉不连贯
-      let yAdjust = 0;
-      if (!getFocusingHands()) {
-        shouldMoveWhenHandBlurring = Promise.withResolvers();
-        setTimeout(() => {
-          shouldMoveWhenHandBlurring.resolve(true);
-        }, 100);
-        const doMove = await shouldMoveWhenHandBlurring.promise;
-        if (canToggleHandFocus()) {
+      if (ended()) {
+        setFocusingHands(true);
+        setSelectingItem({ type: "card", info: cardInfo });
+        return;
+      }
+      if (!canToggleHandFocus() || props.actionState?.showHands === false) {
+        return;
+      }
+      play(CANCEL_ACTION_STEP, []);
+      const wasOpen = getFocusingHands();
+      const rect = chessboardElement.getBoundingClientRect();
+      const cardRect = currentTarget.getBoundingClientRect();
+      const [h, w] = boardSize();
+      const rotation = props.rotation ?? 0;
+      const [grabX, grabY] = localPoint(e, cardRect, CARD_WIDTH, CARD_HEIGHT, rotation, 1);
+      const update = (event: PointerEvent): Pos => {
+        const [x, y] = localPoint(event, rect, w, h, rotation, 1 - DRAGGING_Z / PERSPECTIVE);
+        return [x - grabX, y - grabY];
+      };
+      const [position, setPosition] = createSignal<Pos>(update(e));
+      let moving = false;
+      const expand = () => {
+        if (!wasOpen && canToggleHandFocus()) {
           setFocusingHands(true);
           setOppFocusingHands(false);
           showCardHint("myHand");
-          setShowCardHint((hints) => {
-            hints.oppHand = null;
-          });
+          setShowCardHint((hints) => { hints.oppHand = null; });
           setSelectingItem(null);
         }
-        if (!doMove) {
-          return;
-        }
-        yAdjust -= 3;
-      }
-      setSelectingItem({ type: "card", info: cardInfo });
+      };
+      const inspect = () => {
+        expand();
+        setSelectingItem({ type: "card", info: cardInfo });
+      };
       currentTarget.setPointerCapture(e.pointerId);
-      const unit = unitInPx();
-      const originalX = cardInfo.uiState.transform.x;
-      const originalY = cardInfo.uiState.transform.y + yAdjust;
-      const initialPointerX = e.clientX;
-      const initialPointerY = e.clientY;
-      const zRatio = (PERSPECTIVE - DRAGGING_Z) / PERSPECTIVE;
-      const [position, setPosition] = createSignal<Pos>([originalX, originalY]);
-      setDraggingHand({
-        id: cardInfo.id,
-        data: cardInfo.data,
-        position,
-        status: "start",
-        tuneStep: cardInfo.tuneStep ?? null,
-        updatePos: (e2) => {
-          const rot = ((untrack(() => props.rotation) ?? 0) * -Math.PI) / 180;
-          const scale = untrack(transformScale);
-          const cos = Math.cos(rot);
-          const sin = Math.sin(rot);
-          const dx = e2.clientX - initialPointerX;
-          const dy = e2.clientY - initialPointerY;
-          const x = originalX + ((cos * dx - sin * dy) / scale / unit) * zRatio;
-          const y = originalY + ((sin * dx + cos * dy) / scale / unit) * zRatio;
-          return setPosition([x, y]);
+      press = {
+        id: cardInfo.id, pointer: e.pointerId, target: currentTarget, expand, wasOpen,
+        timer: wasOpen ? 0 : window.setTimeout(inspect, 100),
+        move(event) {
+          // Project-specific slop in CSS pixels. A fast release can itself
+          // be the first event outside it, even without a pointermove.
+          if (!moving) {
+            if (Math.hypot(event.clientX - e.clientX, event.clientY - e.clientY) < 5) {
+              return null;
+            }
+            moving = true;
+            clearTimeout(this.timer);
+            setSelectingItem({ type: "card", info: cardInfo });
+          }
+          // Solid batches writes. Use this event's point even on the very
+          // first move or when pointerup arrives between render frames.
+          const point = update(event);
+          const drag: DraggingCardInfo = {
+            id: cardInfo.id, data: cardInfo.data, status: "moving", position,
+            tuneStep: cardInfo.tuneStep,
+          };
+          setPosition(point);
+          if (getDraggingHand()?.status !== "moving") {
+            setDraggingHand(drag);
+          }
+          setFocusingHands(shouldFocusHandWhenDragging(boardSize(), point[1]));
+          setOppFocusingHands(false);
+          setShowCardHint((hints) => { hints.myHand = hints.oppHand = null; });
+          return { ...drag, position: () => point };
         },
-      });
+      };
+      if (wasOpen) {
+        inspect();
+      }
     } else if (untrack(() => props.opp) && cardInfo.kind === "oppHand") {
       currentTarget.setPointerCapture(e.pointerId);
       if (!getOppFocusingHands() && canToggleHandFocus()) {
@@ -1587,83 +1778,61 @@ export function Chessboard(props: ChessboardProps) {
       showCardHint(cardInfo.kind);
     }
   };
-  const onCardPointerMove = (
-    e: PointerEvent,
-    currentTarget: HTMLElement,
-    cardInfo: CardInfo,
-  ) => {
-    const dragging = getDraggingHand();
-    if (dragging?.id !== cardInfo.id) {
-      return;
-    }
-    if (dragging.status === "end") {
-      return;
-    }
-    shouldMoveWhenHandBlurring?.resolve(true);
-    const size = [height(), width()] as Size;
-    // update internal signal
-    const [, y] = dragging.updatePos(e);
-    if (canToggleHandFocus()) {
-      const shouldFocusingHand = shouldFocusHandWhenDragging(size, y);
-      setFocusingHands(shouldFocusingHand);
-      setShowCardHint((hints) => {
-        hints.myHand = null;
-      });
-      if (shouldFocusingHand) {
-        setOppFocusingHands(false);
-        setShowCardHint((hints) => {
-          hints.oppHand = null;
-        });
-      }
-    }
-    if (dragging.status === "start") {
-      setDraggingHand({ ...dragging, status: "moving" });
+  const onCardPointerMove = (e: PointerEvent, cardInfo: CardInfo) => {
+    if (press?.pointer === e.pointerId && press.id === cardInfo.id) {
+      press.move(e);
     }
   };
-  const onCardPointerUp = (
-    e: PointerEvent,
-    currentTarget: HTMLElement,
-    cardInfo: CardInfo,
-  ) => {
-    shouldMoveWhenHandBlurring?.resolve(false);
-    const dragging = getDraggingHand();
-    const focusingHands = getFocusingHands();
-    const size = [height(), width()] as Size;
-    if (dragging?.id !== cardInfo.id || cardInfo.kind === "oppHand") {
+  const onCardPointerUp = (e: PointerEvent, cardInfo: CardInfo) => {
+    if (press?.pointer !== e.pointerId || press.id !== cardInfo.id) {
       return;
     }
-    const [tuningAreaX] = getTuningAreaPos(size, dragging);
-    const [x, y] = dragging.position();
-    const shouldFocusingHand = shouldFocusHandWhenDragging(size, y);
-    if (cardInfo.tuneStep && x + CARD_WIDTH > tuningAreaX) {
-      const accepted =
-        props.onStepActionState?.(cardInfo.tuneStep, selectedDiceValue()) ??
-        false;
-      if (cardInfo.tuneStep.playable && accepted) {
-        setDraggingHand({ ...dragging, status: "end" });
-      } else {
-        setDraggingHand(null);
+    const active = press;
+    releasePress();
+    const dragging = active.move(e);
+    if (!dragging) {
+      if (!getFocusingHands()) {
+        active.expand();
       }
       return;
     }
-    if (!shouldFocusingHand && cardInfo.playStep) {
-      const accepted =
-        props.onStepActionState?.(cardInfo.playStep, selectedDiceValue()) ??
-        false;
-      if (cardInfo.playStep.playable && accepted) {
-        setDraggingHand({ ...dragging, status: "end" });
-      } else {
-        setDraggingHand(null);
-      }
-    } else {
-      setDraggingHand(null);
-    }
-    if (!focusingHands) {
+    const region = dropRegion(boardSize(), dragging);
+    const step = region && findDropStep(region, dragging.id);
+    const accepted = step && play(step, selectedDiceValue());
+    setDraggingHand(accepted && "playable" in step && step.playable
+      ? { ...dragging, status: "end" } : null);
+    if (region) {
       setSelectingItem(null);
     }
   };
 
+  // Chromium can deliver a complete touch after a drag without synthesizing
+  // click. Only handle a stationary primary touch on the empty board here.
+  const onBlankDown = (e: PointerEvent) => {
+    handledTouch = null;
+    blankTouch = e.target === chessboardElement && e.pointerType === "touch" &&
+      e.isPrimary && !press && getFocusingHands() ? e : null;
+  };
+  const trackBlankTouch = (e: PointerEvent) => {
+    if (blankTouch?.pointerId === e.pointerId &&
+        Math.hypot(e.clientX - blankTouch.clientX, e.clientY - blankTouch.clientY) >= 5) {
+      blankTouch = null;
+    }
+  };
+  const onBlankUp = (e: PointerEvent) => {
+    trackBlankTouch(e);
+    if (blankTouch?.pointerId !== e.pointerId) {
+      return;
+    }
+    blankTouch = null;
+    if (e.target === chessboardElement && !press && getFocusingHands() &&
+        canToggleHandFocus() && !props.actionState?.showBackdrop) {
+      handledTouch = e.pointerId;
+      onChessboardClick();
+    }
+  };
   const onChessboardClick = () => {
+    cancelPress();
     if (canToggleHandFocus()) {
       setFocusingHands(false);
       setShowCardHint((hints) => {
@@ -1679,7 +1848,7 @@ export function Chessboard(props: ChessboardProps) {
     setHoveringHand(null);
     setSelectingItem(null);
     if (props.actionState) {
-      props.onStepActionState?.(CANCEL_ACTION_STEP, []);
+      play(CANCEL_ACTION_STEP, []);
     }
   };
 
@@ -1703,7 +1872,7 @@ export function Chessboard(props: ChessboardProps) {
       setSelectingItem({ type: "character", info: characterInfo });
     }
     if (characterInfo.clickStep) {
-      props.onStepActionState?.(characterInfo.clickStep, selectedDiceValue());
+      play(characterInfo.clickStep, selectedDiceValue());
     }
   };
 
@@ -1727,7 +1896,7 @@ export function Chessboard(props: ChessboardProps) {
       setSelectingItem({ type: "entity", info: entityInfo });
     }
     if (entityInfo.clickStep) {
-      props.onStepActionState?.(entityInfo.clickStep, selectedDiceValue());
+      play(entityInfo.clickStep, selectedDiceValue());
     }
   };
 
@@ -1736,7 +1905,7 @@ export function Chessboard(props: ChessboardProps) {
     if (sk.id === "switchActive") {
       const step = switchActiveStep();
       if (step) {
-        props.onStepActionState?.(step, selectedDiceValue());
+        play(step, selectedDiceValue());
       }
     } else {
       const character = activeCharacter(props.who);
@@ -1753,7 +1922,7 @@ export function Chessboard(props: ChessboardProps) {
         (s) => s.type === "clickSkillButton" && s.skillId === sk.id,
       );
       if (step) {
-        props.onStepActionState?.(step, selectedDiceValue());
+        play(step, selectedDiceValue());
       }
     }
   };
@@ -1791,20 +1960,11 @@ export function Chessboard(props: ChessboardProps) {
   let containerElement!: HTMLDivElement;
 
   const [isFullscreen, setIsFullscreen] = createSignal(false);
-  const [uiZoom, setUiZoom] = createSignal(
-    typeof window !== "undefined" ? window.innerHeight / 540 : 2,
-  );
   const fullscreenHandler = () => {
     setIsFullscreen(document.fullscreenElement === containerElement);
   };
 
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      containerElement.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen();
-    }
-  };
+  const tuningTarget = () => showConfirmButton()?.tuningTarget;
 
   const onExit = async () => {
     const confirmed = await confirm(t("ui.confirmGiveUpGame"));
@@ -1818,10 +1978,28 @@ export function Chessboard(props: ChessboardProps) {
     onResize();
     resizeObserver.observe(chessboardElement);
     document.addEventListener("fullscreenchange", fullscreenHandler);
-    const updateUiZoom = () => setUiZoom(window.innerHeight / 540);
+    const updateUiZoom = () => {
+      cancelPress();
+      const mobile = containerElement.closest(".gi-stage");
+      // Anchor controls to the same box as the board. Neutralize changes
+      // in the root font so rem-based controls aren't scaled twice.
+      const zoom = mobile && (props.spread || (window as { __GI_CLASSIC_20X9__?: boolean }).__GI_CLASSIC_20X9__)
+        ? Math.min(containerElement.clientHeight, containerElement.clientWidth * 0.56) /
+          (43.2 * unitInPx() * 4)
+        : window.innerHeight / 540;
+      setUiZoom(zoom || 1);
+    };
+    const hostObserver = new ResizeObserver(updateUiZoom);
+    hostObserver.observe(containerElement);
+    window.addEventListener("blur", cancelPress);
+    window.addEventListener("orientationchange", cancelPress);
     updateUiZoom();
     window.addEventListener("resize", updateUiZoom);
     return () => {
+      releasePress();
+      hostObserver.disconnect();
+      window.removeEventListener("blur", cancelPress);
+      window.removeEventListener("orientationchange", cancelPress);
       resizeObserver.disconnect();
       document.removeEventListener("fullscreenchange", fullscreenHandler);
       window.removeEventListener("resize", updateUiZoom);
@@ -1835,6 +2013,28 @@ export function Chessboard(props: ChessboardProps) {
       ]}
       ref={containerElement}
       data-has-opp-chessboard={!!props.opp}
+      data-opening-select={
+        props.data.state.phase === PbPhaseType.INIT_ACTIVES ? "yes" : undefined
+      }
+      data-inspecting={selectingItem()?.type}
+      data-drop-feedback={dropFeedback()?.region}
+      data-tuning-payment={showConfirmButton()?.elementalTuning ? "yes" : "no"}
+      data-card-targeting={props.actionState?.showBackdrop &&
+        props.actionState.availableSteps.some((step) => step.type === "playCard")
+          ? "yes" : "no"}
+      data-history-open={showHistory() ? "yes" : "no"}
+      data-finish={ended() ? (review() ? "review" : "result") : "live"}
+      data-hand-expanded={getFocusingHands() ? "yes" : "no"}
+      data-skill-payment={
+        props.actionState?.showBackdrop && selectingItem()?.type === "skill"
+          ? "yes"
+          : "no"
+      }
+      data-board-view={props.viewType === "switchHandsEnd" ? "switchHands" : props.viewType}
+      data-exchange={props.viewType === "switchHandsEnd" && props.data.state.phase <= PbPhaseType.INIT_ACTIVES ? "busy" : undefined}
+      data-special-visible={
+        hasSpecialView() && specialViewVisible() ? "yes" : "no"
+      }
       {...elProps}
     >
       <TransformWrapper
@@ -1851,7 +2051,18 @@ export function Chessboard(props: ChessboardProps) {
         <div
           class="relative h-full w-full preserve-3d select-none z-1"
           ref={chessboardElement}
-          onClick={onChessboardClick}
+          onPointerDown={onBlankDown}
+          onPointerMove={trackBlankTouch}
+          onPointerUp={onBlankUp}
+          onPointerCancel={() => { blankTouch = null; }}
+          onClick={(e) => {
+            if (handledTouch !== null && e.target === chessboardElement &&
+                "pointerId" in e && e.pointerId === handledTouch) {
+              handledTouch = null;
+              return;
+            }
+            onChessboardClick();
+          }}
           style={{
             perspective: `${PERSPECTIVE / 4}rem`,
           }}
@@ -1861,11 +2072,6 @@ export function Chessboard(props: ChessboardProps) {
               <CharacterArea
                 {...character()}
                 selecting={isSelectingItem(character().id)}
-                dimmed={
-                  selectingItem() !== null &&
-                  selectingItem()?.type !== "skill" &&
-                  !isSelectingItem(character().id)
-                }
                 hidden={hasSpecialView() && specialViewVisible()}
                 onClick={(e, t) => onCharacterAreaClick(e, t, character())}
               />
@@ -1884,7 +2090,7 @@ export function Chessboard(props: ChessboardProps) {
                 }
                 hidden={
                   // 存在特殊视图时：视图可见时只显示正在切换的手牌，反之只显示其他行动牌
-                  hasSpecialView()
+                  props.viewType === "switchHandsEnd" && card().kind === "animating" ? false : hasSpecialView()
                     ? (card().kind === "switching") !== specialViewVisible()
                     : false
                 }
@@ -1897,8 +2103,9 @@ export function Chessboard(props: ChessboardProps) {
                 onPointerEnter={(e, t) => onCardPointerEnter(e, t, card())}
                 onPointerLeave={(e, t) => onCardPointerLeave(e, t, card())}
                 onPointerDown={(e, t) => onCardPointerDown(e, t, card())}
-                onPointerMove={(e, t) => onCardPointerMove(e, t, card())}
-                onPointerUp={(e, t) => onCardPointerUp(e, t, card())}
+                onPointerMove={(e) => onCardPointerMove(e, card())}
+                onPointerUp={(e) => onCardPointerUp(e, card())}
+                onPointerCancel={onCardPointerCancel}
               />
             )}
           </ChildrenCluster>
@@ -1936,10 +2143,29 @@ export function Chessboard(props: ChessboardProps) {
         </div>
         {/* 下层 UI 组件 */}
         <AspectRatioContainer class="grid children:grid-area-[1/1] isolate z-2">
+          <Show when={tuningTarget()} keyed>
+            {(target) => <>
+              <div class="tune25-title">元素调和: <span data-element={DICE_COLOR[target]}>{({cryo:'冰',hydro:'水',pyro:'火',electro:'雷',anemo:'风',geo:'岩',dendro:'草',omni:'万能'} as Record<string,string>)[DICE_COLOR[target]]}元素</span></div>
+              <div class="tune25-preview">
+                <Show when={selectedDiceValue()[0]} keyed fallback={<div class="empty25" />}>
+                  {(source) => <Dice type={source} class="from25" />}
+                </Show>
+                <div class="arrows25" />
+                <Dice type={target} class="to25" />
+              </div>
+            </>}
+          </Show>
+          <Show when={!tuningTarget() && (!getFocusingHands() || props.data.state.phase !== PbPhaseType.INIT_ACTIVES)}>
           <ActionHintText
             class="place-self-center"
-            text={props.actionState?.hintText}
+            text={
+              props.data.state.phase === PbPhaseType.INIT_ACTIVES &&
+              props.actionState?.hintText === t("action.chooseActiveCharacter")
+                ? t("view.deployCharacter")
+                : props.actionState?.hintText
+            }
           />
+          </Show>
           <Show when={displayUiComponents()}>
             <DeclareEndMarker
               class={"self-center declare-end-marker"}
@@ -1947,12 +2173,12 @@ export function Chessboard(props: ChessboardProps) {
             />
             <PlayerInfoBox
               opp
-              class="self-start ml-15"
+              class="self-start ml-15 player-banner"
               {...playerInfoPropsOf(flip(props.who))}
               {...props.oppPlayerInfo}
             />
             <PlayerInfoBox
-              class="self-end ml-15"
+              class="self-end ml-15 player-banner"
               {...playerInfoPropsOf(props.who)}
               {...props.myPlayerInfo}
             />
@@ -1961,13 +2187,14 @@ export function Chessboard(props: ChessboardProps) {
             <BottomHint {...props.actionState!} />
           </Show>
           <ConfirmButton
-            class="place-self-center mt-95"
+            class="place-self-center mt-95 confirm25"
             step={showConfirmButton()}
             onClick={(step) => {
-              props.onStepActionState?.(step, selectedDiceValue());
+              play(step, selectedDiceValue());
             }}
           />
           <RoundAndPhaseNotification
+            ended={props.data.state.player.map((player) => player.declaredEnd)}
             who={props.who}
             roundNumber={props.data.state.roundNumber}
             currentTurn={props.data.state.currentTurn as 0 | 1}
@@ -2022,6 +2249,9 @@ export function Chessboard(props: ChessboardProps) {
             shown={specialViewVisible()}
             onConfirm={() => {
               const cards = switchedCards();
+              openingSlots = props.data.state.phase === PbPhaseType.INIT_HANDS
+                ? props.data.state.player[props.who].handCard.toSorted((a,b) => a.definitionId - b.definitionId).map(card => card.id)
+                : [];
               setSwitchedCards([]);
               props.onSwitchHands?.(cards);
               setSelectingItem(null);
@@ -2085,23 +2315,56 @@ export function Chessboard(props: ChessboardProps) {
         <Alert />
         <MessageBox />
         {/* game end */}
-        <Show when={props.data.state.phase === PbPhaseType.GAME_END}>
-          <div class="w-full h-full bg-black/85 flex items-center justify-center flex-col z-10">
+        <Show when={ended() && !review()}>
+          <div class="result26 w-full h-full bg-black/85 flex items-center justify-center flex-col z-10">
             <div class="font-bold text-4xl text-white/70 my-10 select-none">
               {props.data.state.winner === props.who
                 ? t("ui.gameVictory")
                 : t("ui.gameDefeat")}
             </div>
+            <button class="review26" onClick={() => setReview(true)}>返回牌桌</button>
             {props.gameEndExtra}
           </div>
         </Show>
       </TransformWrapper>
-      <Show when={displayUiComponents()}>
+      <Show when={ended() && review() && !showHistory()}>
+        <div class="board-overlay fixed inset-0 z-40 pointer-events-none" style={{ zoom: uiZoom() }}>
+          <div class="board-controls absolute flex items-center pointer-events-auto">
+            <HistoryToggleButton onClick={() => { setSelectingItem(null); setShowHistory(true); }} />
+            <button class="back26" onClick={() => { setSelectingItem(null); setFocusingHands(false); setReview(false); }}>返回结算</button>
+          </div>
+        </div>
+      </Show>
+      <Show when={!ended() && !displayUiComponents() && !props.spectatorMode && !showHistory()}>
+        <div class="board-overlay fixed inset-0 z-40 pointer-events-none" style={{ zoom: uiZoom() }}>
+          <div class="board-controls absolute top-2 right-2 h-8 flex items-center gap-1.5 pointer-events-auto">
+            <CurrentTurnHint
+              phase={props.data.state.phase}
+              opp={props.data.state.currentTurn !== props.who}
+            />
+            <SpecialViewToggleButton
+              class="preview-toggle"
+              onClick={() => setSpecialViewVisible(false)}
+            />
+          </div>
+        </div>
+      </Show>
+      <Show when={!ended() && displayUiComponents()}>
         <div
-          class="fixed inset-0 z-40 pointer-events-none"
+          class="board-overlay fixed inset-0 z-40 pointer-events-none"
           style={{ zoom: uiZoom() }}
         >
-          <div class="absolute top-2 right-2 h-8 flex flex-row items-center gap-1.5 pointer-events-auto">
+          <Show when={dropFeedback()}>
+            {(feedback) => <div class="drop-feedback hidden">{feedback().text}</div>}
+          </Show>
+          <div class="board-controls absolute top-2 right-2 h-8 flex flex-row items-center gap-1.5 pointer-events-auto">
+            <button
+              class="cancel-payment hidden"
+              aria-label={t("ui.buttonCancel")}
+              onClick={onChessboardClick}
+            >
+              ×
+            </button>
             <CurrentTurnHint
               phase={props.data.state.phase}
               opp={props.data.state.currentTurn !== props.who}
@@ -2109,23 +2372,28 @@ export function Chessboard(props: ChessboardProps) {
             <TimerCapsule timer={timer()} />
             <Show when={hasSpecialView() && !props.spectatorMode}>
               <SpecialViewToggleButton
+                class="preview-toggle"
                 onClick={() => setSpecialViewVisible((v) => !v)}
               />
             </Show>
             <HistoryToggleButton
-              onClick={() =>
-                props.onHistoryClick
-                  ? props.onHistoryClick()
-                  : setShowHistory((v) => !v)
-              }
+              onClick={() => {
+                if (props.onHistoryClick) {
+                  props.onHistoryClick();
+                } else {
+                  setSelectingItem(null);
+                  setShowHistory(true);
+                }
+              }}
             />
-            <FullScreenToggleButton
-              isFullScreen={isFullscreen()}
-              onClick={toggleFullscreen}
-            />
-            <Show when={props.data.state.phase !== PbPhaseType.GAME_END}>
-              <ExitButton onClick={onExit} />
-            </Show>
+            <BoardOptions>
+              <button disabled>挑战目标</button>
+              <button disabled>查看规则书</button>
+              <button disabled>设置</button>
+              <Show when={props.data.state.phase !== PbPhaseType.GAME_END}>
+                <button class="giveup25" onClick={onExit}>放弃对局</button>
+              </Show>
+            </BoardOptions>
           </div>
           <DicePanel
             class="absolute top-0 right-0 h-full pointer-events-auto"
@@ -2139,14 +2407,14 @@ export function Chessboard(props: ChessboardProps) {
             spectatorMode={props.spectatorMode}
           />
           <SkillButtonGroup
-            class="absolute bottom-2 right-2 pointer-events-auto"
+            class="absolute bottom-2 right-2 pointer-events-auto player-skills"
             skills={mySkills()}
             switchActiveButton={switchActiveStep() ?? null}
             switchActiveCost={props.actionState?.realCosts.switchActive ?? null}
             onClick={onSkillClick}
             shown={showSkillButtons()}
           />
-          <Show when={props.opp}>
+          <Show when={showOppDice()}>
             <DiceBar
               class="absolute top-32 right-2 pointer-events-auto"
               opp
@@ -2155,6 +2423,8 @@ export function Chessboard(props: ChessboardProps) {
               state={dicePanelState()}
               spectatorMode={props.spectatorMode}
             />
+          </Show>
+          <Show when={props.opp}>
             <SkillButtonGroup
               class="absolute top-14 right-2 pointer-events-auto"
               skills={oppSkills()}

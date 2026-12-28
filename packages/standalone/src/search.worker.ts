@@ -82,14 +82,6 @@ ctx.onmessage = async (
         state,
         who: message.who,
         budgetMs: message.budgetMs,
-        // 查表数据目前随经验库下发，未装载时 tableValue 返回 null，不影响结果
-        valueOptions: {
-          mode: message.valueMode ?? "v2",
-          nn: message.nnEnabled ? VALUE_NN : null,
-          nnWeight: 0.45,
-          table: null,
-          tableWeight: message.tableEnabled ? 0.3 : 0,
-        },
         maxActions: 16,
         perfectInformation: message.perfectInformation,
         // 后台胜率估算同样只按公开信息猜牌，否则读数虚高
@@ -128,6 +120,11 @@ ctx.onmessage = async (
       budgetMs: message.budgetMs,
       maxActions: 10,
       maxCandidates: 8,
+      valueOptions: {
+        mode: message.valueMode ?? "v2",
+        nn: message.nnEnabled ? VALUE_NN : null,
+        nnWeight: 0.45,
+      },
       // 推演内部跳过动作预览：实测同等预算下 rollout 数 ×2~3，胜率 +13.9 点
       skipRolloutPreview: true,
       // 不再读取对手真实手牌/牌堆内容：按牌组库先验猜牌（A 方案）

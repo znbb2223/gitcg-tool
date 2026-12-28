@@ -53,6 +53,7 @@ export function CardCountHint(props: CardCountHintProps) {
       }
       class="pointer-events-none absolute left-0 top-0 h-9 w-9 hidden data-[shown]:grid isolate children:grid-area-[1/1]"
       style={cssPropertyOfTransform(props.transform)}
+      data-count-area={props.area}
       data-shown={props.shown}
     >
       <div class="w-8 h-8 rounded-full bg-#e9e2d3/85 grid place-items-center">

@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import type { DetailLogger, IDetailLogger } from "./log";
+import type { DetailLogger } from "./log";
 
 export interface AsyncContext<T> {
   run: <R>(value: T, fn: () => Promise<R>) => Promise<R>;
@@ -21,8 +21,8 @@ export interface AsyncContext<T> {
 }
 
 export interface GiTcgAsyncContextValue {
-  previewLogger?: DetailLogger;
-  gameLogger: DetailLogger;
+  readonly logger?: DetailLogger;
+  readonly previewLogger?: DetailLogger;
 }
 
 export type GiTcgAsyncContext = AsyncContext<GiTcgAsyncContextValue>;
@@ -52,7 +52,6 @@ function createNoopAsyncContext(): GiTcgAsyncContext {
 }
 
 async function createNodeAsyncContext(): Promise<GiTcgAsyncContext> {
-  // @ts-expect-error No typings for node since we are env-agnostic
   const { AsyncLocalStorage } = (
     globalThis as { process?: { getBuiltinModule: (id: string) => unknown } }
   ).process!.getBuiltinModule("node:async_hooks") as {

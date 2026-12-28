@@ -1,0 +1,303 @@
+[
+  {
+    "offset": 84336,
+    "before": "return r(Ot,{get on(){return[t.imageId,t.type",
+    "after": "const faceId30=e(()=>t.imageId),faceType30=e(()=>t.type);return r(Ot,{get on(){return[faceId30(),faceType30()",
+    "left": "cover`],alt:e,draggable:`false`}});",
+    "right": ",c()]},get fallback(){return r(br,a"
+  },
+  {
+    "offset": 114160,
+    "before": "",
+    "after": "anchored35(){return document.body.dataset.gameLayout===`anchor`&&document.body.classList.contains(`game-active`)}function ",
+    "left": "2*fi+pi,gi=15,_i=10,vi=46;function ",
+    "right": "yi([e,t,n],r,i,a,o){let s=e/2,c=Mat"
+  },
+  {
+    "offset": 114351,
+    "before": "o?21.8:26.5)",
+    "after": "(o?21.8:26.5)+(anchored35()?Math.max(0,e-110)*.137:0))",
+    "left": "?[u-21/2+(a-1)*23.8,s-24+(r?-1:1)*(",
+    "right": "]:[d,l]}function bi([e,t,n],r,i,a){"
+  },
+  {
+    "offset": 114484,
+    "before": "36.5,79.6+Math.max(0,t-220/.9)/4),l=a%2,u=Math.floor(a/2),d=n?s-c+l*18.5:s+c-13-(1-l)*18.5,f=n?6.3:1.5",
+    "after": "(anchored35()?32.5:36.5),79.6+Math.max(0,t-220/.9)/4),l=a%2,u=Math.floor(a/2),d=n?s-c+l*18.5:s+c-13-(1-l)*18.5,f=(n?6.3:1.5)+(anchored35()?Math.max(0,e-110)*.11:0)",
+    "left": "){let n=i===`support`,c=Math.min(s-",
+    "right": ",p=!r&&Math.abs(t/e-20/9)<.005,m=n?"
+  },
+  {
+    "offset": 115074,
+    "before": "",
+    "after": "if(r&&n.mobile&&anchored35()){\n const mid=t*(.5+(.68938-.5)*s)-3.2;\n const end=t*(.5+((n.preRoll38?.778:.825)-.5)*s)-3.2,start=t*.30-3.2;\n const pitch=n.preRoll38?Math.max(3.3,(t*.177*s-21)/4):Math.min(9.6,(t*.253*s-21)/4);\n return [ri(a,o,21,pitch,start,end,mid)+21,l];\n}",
+    "left": "n.mobile?r?9.6:9.3:_i,u,d,r?d:t/2);",
+    "right": "return[r&&n.mobile?f+21:f,l]}functi"
+  },
+  {
+    "offset": 115251,
+    "before": "",
+    "after": "-(anchored35()?Math.max(0,e-110)*.15:0)",
+    "left": ",2),c=i===r?3:0;return[s,a?c:e-36-c",
+    "right": "]}function Ci([e,t,n],r){let i=(e-9"
+  },
+  {
+    "offset": 115360,
+    "before": "/8",
+    "after": "*(anchored35()?(.125+(r?-.17:.17)):.125):0)+(n.mobile&&anchored35()?.1535",
+    "left": "i+99*(r?.393:1.1)+(n.mobile?(e-110)",
+    "right": ":0)]}function wi([e],t){return t>=e"
+  },
+  {
+    "offset": 115462,
+    "before": "a=(160-n*21)/(n+1);return[(t-220+60",
+    "after": "width35=anchored35()?Math.min(160,t*.65):160,a=(width35-n*21)/(n+1);return[(t-width35",
+    "left": "ction Ti([e,t],n,r){let i=e/2-36/2,",
+    "right": ")/2+a+r*(21+a),i]}function Ei(e,t){"
+  },
+  {
+    "offset": 331803,
+    "before": "d(e,`damageSum`,`more`):t===`heal`?d(e,`healSum`,`more`):void 0,innerValueSpecial:t===`damage`?d(e,`defeated`,void 0)",
+    "after": "e[0].damageSum:t===`heal`?d(e,`healSum`,`more`):void 0,innerValueSpecial:t===`damage`?e[0].defeated",
+    "left": "inner:i[t],innerValue:t===`damage`?",
+    "right": ":t===`heal`?d(e,`revive`,void 0):vo"
+  },
+  {
+    "offset": 336879,
+    "before": "i(e.cardDefinitionId),content:r(mu,{get cardDefinitionId(){return e.cardDefinitionId}})",
+    "after": "e.cardDefinitionId?i(e.cardDefinitionId):`???`,content:e.cardDefinitionId?r(mu,{get cardDefinitionId(){return e.cardDefinitionId}}):`???`",
+    "left": "ionId,content:{opp:s(e.who),imageId:e.cardDefinitionId,name:",
+    "right": "},summary:pu(e.children)};break}case`pocket`:o={type:`pocket"
+  },
+  {
+    "offset": 345320,
+    "before": "n,i]=S(null),",
+    "after": "chosen32,put32]=S(null),i=b=>put32(b?{block:b,index:t.history.indexOf(b)}:null),n=()=>{const sel=chosen32();if(!sel)return null;const b=t.history[sel.index];return b&&b.type===sel.block.type&&b.who===sel.block.who?b:null},",
+    "left": "block)})}})]}})}function Eu(t){let[",
+    "right": "[a,o]=S(!0),[s,c]=S(!1),l,u=e=>{l.s"
+  },
+  {
+    "offset": 345535,
+    "before": "a()&&",
+    "after": "if(chosen32()&&!n())i(null);if(a())",
+    "left": "return C(()=>t.history.at(-1),()=>{",
+    "right": "u(`instant`)}),r(au,{value:f,get ch"
+  },
+  {
+    "offset": 347117,
+    "before": "get each(){return t.block.children},children:t=>{let n=e(()=>cu(t",
+    "after": "keyed:!1,get each(){return t.block.children},children:t=>{let n=e(()=>cu(t()",
+    "left": ",e)}),e})():void 0})(),s),_(o,r(P,{",
+    "right": ",i().callerId));return r(g,{fallbac"
+  },
+  {
+    "offset": 355723,
+    "before": "220))",
+    "after": "(l&&anchored35()?Math.min(220,Math.max(207,184+17*i/a)):220)))",
+    "left": "h=Math.min(a/(f*(l?99/.9:99)),i/(f*",
+    "right": "*d,p=a/(h*u),m=i/(h*u)):(o&&!c&&(a="
+  },
+  {
+    "offset": 372075,
+    "before": "",
+    "after": "anchored35()?[re()[0],re()[1],{...re()[2],preRoll38:n.data.state.phase<=J.ROLL}]:",
+    "left": "`:`blurred`;C(()=>({who:n.who,size:",
+    "right": "re(),openingSlots:n.viewType===`swi"
+  },
+  {
+    "offset": 402739,
+    "before": "",
+    "after": "cardInstance32:t.entity.id,",
+    "left": "ning`,who:t.who,cardDefinitionId:e,",
+    "right": "children:[],indent:n.currentIndent}"
+  },
+  {
+    "offset": 454780,
+    "before": "function lh(e,t={}){let ",
+    "after": "async function exchange34(amount,signal){\n const board=document.querySelector('.gi-tcg-chessboard-new[data-exchange=busy]');\n const table=board?.querySelector('[data-card-area=switching]')?.parentElement?.parentElement;\n if(!table||signal.aborted)return;\n const layer=document.createElement('div');layer.className='exchange34';\n layer.innerHTML='<strong>初始手牌</strong><div class=\"wait34\" role=\"status\">等待对方替换手牌…</div>';\n const animations=[];\n let timer;\n const cleanup=()=>{for(const a of animations)a.cancel();layer.remove();clearTimeout(timer)};\n try{\n  table.append(layer);\n  const n=Math.max(0,Math.min(5,amount|0));\n  for(let j=0;j<5;j++){\n   const card=document.createElement('div');layer.append(card);\n   card.className=j<n?'back34':'still34';\n   const x=anchored35()?60.08+1.925*j:58.8+4.08*j;\n   const frame=(left,top,angle,scale)=>({transform:`translate(${left*10}%,${top*100/(anchored35()?Math.min(38,17.14*innerWidth/innerHeight):38)}%) rotate(${angle}deg) scale(${scale})`});\n   const ratio35=anchored35()?Math.min(1,innerWidth/innerHeight*.45):1;const start=frame(x,-31*ratio35,0,1),drop=frame(x-1,-18*ratio35,0,.86),mid=frame(x*.52,-14*ratio35,-62,.72),end=frame(2.2,4.4+(1-ratio35)*33,-90,.82);\n   card.style.transform=start.transform;\n   if(j<n)animations.push(card.animate([start,drop,mid,end,end,mid,drop,start].map((v,k)=>({...v,offset:[0,.13,.31,.46,.54,.69,.87,1][k],easing:'ease-in-out'})),{duration:1450,delay:340+j*95,fill:'both'}));\n  }\n  await new Promise(resolve=>{\n   const finish=()=>{signal.removeEventListener('abort',finish);resolve()};\n   signal.addEventListener('abort',finish,{once:true});\n   timer=setTimeout(finish,n?2150+95*n:720);\n   if(n)Promise.allSettled(animations.map(a=>a.finished)).then(()=>{if(!signal.aborted){clearTimeout(timer);timer=setTimeout(finish,130)}});\n  });\n }finally{cleanup()}\n if(signal.aborted)throw signal.reason;\n}\n\nfunction lh(e,t={}){let count34=0,seat34=e,",
+    "left": "e===mt.SUPPORT;default:return!1}})}",
+    "right": "n=()=>t.assetsManager?.()??F;C(n,e="
+  },
+  {
+    "offset": 455893,
+    "before": "620),",
+    "after": "90),await exchange34(count34,t),count34=0,",
+    "left": "ise(t=>setTimeout(t,e)),t);await e(",
+    "right": "h(`normal`),await e(480)}return A(`"
+  },
+  {
+    "offset": 457309,
+    "before": "ie={oppController:ne,cancelRpc:N,getHistoryBlocks:()=>ee.blocks,notify:({mutation:t,state:n})=>{if(!n)return;let r=n.currentTurn,i=ch(t,e);w.push(async()=>{n=ne.mergeState(n);let e=Nd(t,re);",
+    "after": "record32={blocks:[],currentIndent:0,recorder:new Ld},previous32=null,ie={oppController:ne,cancelRpc:N,resetHistory32:(rows=[])=>{previous32=null;record32={blocks:structuredClone(rows),currentIndent:0,recorder:new Ld}},getHistoryBlocks:()=>record32.blocks,notify:({mutation:t,state:n})=>{if(!n)return;Rd(previous32,t,record32);previous32=n;\nif(n.phase===J.INIT_HANDS)for(const {mutation:m34} of t)if(m34?.$case==='switchHandsDone'&&m34.value.who!==e)count34=m34.value.count;let r=n.currentTurn,i=ch(t,e);w.push(async()=>{n=ne.mergeState(n);let e=Nd(t,re);if(n.phase===J.INIT_HANDS&&m()!=='normal'){\nconst away34=new Set(t.filter(x=>x.mutation?.$case==='moveEntity'&&x.mutation.value.reason===gt.SWITCH&&x.mutation.value.fromWho!==seat34).map(x=>x.mutation.value.entity.id));\nif(away34.size)e.animatingCards=e.animatingCards.filter(c=>!away34.has(c.data.id));}\n",
+    "left": "usPlayerStatusMutationStatus:null},",
+    "right": "te(e=>Rd(T,t,e));let{promise:r,reso"
+  },
+  {
+    "offset": 482626,
+    "before": "",
+    "after": "project32(frames,events,snapshots,final,step,seat){\n const valid=id=>Number.isSafeInteger(id)&&id>0?id:0;\n const last=step===frames.length-1;\n const rows=last&&Array.isArray(final)&&final.length>(snapshots[step]?.length??0)?final:snapshots[step]??[];\n const records=[[],[]];\n for(let k=0;k<=step;k++){\n  const batch=events[k];if(!Array.isArray(batch))continue;\n  for(const m of batch){\n   if(m?.type!=='removeEntity'||m.reason!=='elementalTuning'||m.from?.type!=='hands')continue;\n   const w=m.from.who;if(w!==0&&w!==1)continue;\n   const id=m.oldState?.id??m.from.cardId;\n   const card=Number.isInteger(id)?frames[k-1]?.state.players[w].hands.find(v=>v.id===id):null;\n   const def=valid(m.oldState?.definition?.id??m.oldState?.definitionId)||valid(card?.definition?.id);\n   const die=batch.find(x=>x?.type==='resetDice'&&x.reason==='elementalTuning'&&x.who===w)?.conversionTargetHint;\n   records[w].push({def,die,id});\n  }\n }\n const counts=[0,0],seen=[0,0];\n for(const row of rows)if(row.type==='elementalTuning')counts[row.who]++;\n const complete=events.length>step&&events.slice(0,step+1).every(Array.isArray);\n const result=rows.map(row=>{\n  if(row.type!=='elementalTuning'){\n   const children=row.children?.map(c=>c.who!==seat&&['overflowCard','createCard'].includes(c.type)?{...c,cardDefinitionId:0}:c);\n   return children?{...row,children}:row;\n  }\n  const w=row.who,idx=seen[w]++,id=row.cardInstance32;\n  if(w!==seat)return {...row,cardDefinitionId:0};\n  let def=valid(row.cardDefinitionId);\n  if(!def&&Number.isSafeInteger(id)&&id!==0){\n   const entries=records[w].filter(m=>m.id===id);\n   if(entries.length===1)def=entries[0].def;\n   // A terminal frame can be saved without the matching mutation batch.\n   // Require the exact same instance leaving this player's own hand.\n   if(!def)for(let k=step;k>0;k--){\n    const old=frames[k-1]?.state?.players?.[w]?.hands;\n    const now=frames[k]?.state?.players?.[w]?.hands;\n    if(!Array.isArray(old)||!Array.isArray(now)||now.some(c=>c.id===id))continue;\n    const card=old.find(c=>c.id===id);\n    if(card){def=valid(card.definition?.id??card.definitionId);break}\n   }\n  }else if(!def&&complete&&records[w].length>=counts[w])def=records[w][idx]?.def||0;\n  return {...row,cardDefinitionId:def};\n });\n // Older recordings captured the UI queue one notification late.\n if(complete)for(const w of [0,1])for(const item of records[w].slice(counts[w])){\n  if(item.id!=null&&rows.some(row=>row.type==='elementalTuning'&&row.who===w&&row.cardInstance32===item.id))continue;\n   result.push({type:'elementalTuning',who:w,cardDefinitionId:w===seat?item.def:0,indent:0,children:item.die?[{type:'convertDice',who:w,count:1,isTuning:true,diceType:item.die}]:[]});\n }\n return result;\n}\n\nfunction ",
+    "left": ".set(e,n),n}var Lv=0,Rv=1;function ",
+    "right": "zv(e){let t=()=>e.playMode??`pvp`,["
+  },
+  {
+    "offset": 483074,
+    "before": "",
+    "after": "n.resetHistory32(),",
+    "left": ">{pt(),ft=!1,V?.terminate(),V=null,",
+    "right": "ae([]),de([]),Se([]),he([]),Fe(-1),"
+  },
+  {
+    "offset": 484583,
+    "before": "Be=e=>{Fe(e),",
+    "after": "pause32=()=>{window.clearInterval(Ke);ke(!1)},seek32=x=>{pause32();Fe(Math.min(B(),Math.max(0,Math.trunc(Number(x)||0))))},Be=e=>{pause32();Fe(e);",
+    "left": ",ze=()=>{let e=Me();return I()[e]},",
+    "right": "document.body.classList.toggle(`rep"
+  },
+  {
+    "offset": 485628,
+    "before": "(e.players?.[0]?.handCard?.length??0)+(e.players?.[1]?.handCard?.length??0),s=o(i)-o(a);s<0?r.push(`打出 ${-s} 张手牌`):s>0&&r.push(`抽 ${s} 张牌",
+    "after": "e.players.reduce((sum,p)=>sum+p.hands.length,0),s=o(i)-o(a);s<0?r.push(`手牌减少 ${-s} 张`):s>0&&r.push(`手牌增加 ${s} 张",
+    "left": "为先手行动`:`切换为后手行动`);let i=n,a=t,o=e=>",
+    "right": "`);let c=e=>(e.players?.[0]?.dice?."
+  },
+  {
+    "offset": 486031,
+    "before": "?.[e]?.character??[],n=u.players?.[e]?.character??[];for(let e=0;e<n.length;e++){let i=t[e]?.health??0,a=n[e]?.health??0;a<i&&r.push(`${f(n[e])} -${i-a} 血`+(a<=0?`（被击倒）`:`（剩 ${a}）`))}let i=new Set((d.players?.[e]?.handCard??[]).map(e=>e.definitionId)),a=(u.players?.[e]?.handCard??[]).filter(e=>e.definitionId&&!i.has(e.definitionId));a.length>0&&r.push(`${e===0?`先手`:`后手`}抽到「${a.map(e=>F.getNameSync(e.definitionId)??`?`).join(`」「`)}」`)}",
+    "after": "[e].characters,n=u.players[e].characters;for(let e=0;e<n.length;e++){if(!n[e])continue;let i=t.find(v=>v?.id===n[e].id)?.variables.health??0,a=n[e].variables.health??0;a<i&&r.push(`${f(n[e])} -${i-a} 血`+(a<=0?`（被击倒）`:`（剩 ${a}）`))}if(e===Le()){const past=new Set(d.players[e].hands.map(c=>c.id));const gained=u.players[e].hands.filter(c=>!past.has(c.id));if(gained.length)r.push('我方获得「'+gained.map(c=>f(c)).join('」「')+'」')}}",
+    "left": "or(let e=0;e<2;e++){let t=d.players",
+    "right": "return r.length===1&&r.push(`回合 ${n"
+  },
+  {
+    "offset": 486997,
+    "before": "I().length-(ce()?1:2),Ke=0,qe=()=>{window.clearInterval(Ke),Ke=window.setInterval(()=>{Fe(e=>e>=B()?(window.clearInterval(Ke),ke(!1),e):e+1)",
+    "after": "Math.max(0,I().length-1),Ke=0,qe=()=>{window.clearInterval(Ke),Ke=window.setInterval(()=>{Fe(e=>{const v=Math.min(B(),e+1);if(v>=B())pause32();return v})",
+    "left": "()=>{Re(1),Be(I().length-1)},B=()=>",
+    "right": "},800/Ae())},Je=()=>{if(Oe()){windo"
+  },
+  {
+    "offset": 487530,
+    "before": "",
+    "after": "nHistory33=()=>n.getHistoryBlocks?.()??[],",
+    "left": ",i.click(),URL.revokeObjectURL(r)},",
+    "right": "V=null,Qe=!1,$e=async(e,t,r)=>{V!=="
+  },
+  {
+    "offset": 487645,
+    "before": "r||pt(),",
+    "after": "",
+    "left": "(e=>[...e,V?.detailLog.length??0]),",
+    "right": "Se(e=>[...e,JSON.parse(JSON.stringi"
+  },
+  {
+    "offset": 487757,
+    "before": "",
+    "after": ",r||pt()",
+    "left": "he(e=>[...e,Array.isArray(t)?t:[]])",
+    "right": ")},et=(e,t)=>{if(!Qe&&(!t||t===V)){"
+  },
+  {
+    "offset": 492979,
+    "before": "",
+    "after": "pause32();",
+    "left": ",n))}catch(e){et(e)}},lt=async()=>{",
+    "right": "t()===`pvp`&&await j();let e=I().sl"
+  },
+  {
+    "offset": 493313,
+    "before": "i.start().catch(e=>et(e,i)),ae(e),Be(-1),le(!1)",
+    "after": "n.resetHistory32(_e()[e.length-1]??[]),ae(e),de(ue().slice(0,e.length)),he(me().slice(0,e.length)),Se(_e().slice(0,e.length)),Be(-1),le(!1),i.start().catch(e=>et(e,i))",
+    "left": "s[Rv])]}let i=await U(r.state);V=i,",
+    "right": "},W=()=>{let e=f().map(e=>JSON.stri"
+  },
+  {
+    "offset": 493734,
+    "before": "",
+    "after": "pause32();",
+    "left": ".giveUp(Lv)},K,[q,J]=S([]),ut=()=>{",
+    "right": "J(ce()?e.importedDetailLog??[]:V?.d"
+  },
+  {
+    "offset": 494392,
+    "before": "me(),historyBlocks:JSON.parse(JSON.stringify(n.getHistoryBlocks?.()??[])),frameHistory:_e()}]}))}catch(e){console.error(e)}}};return window.addEventListener(`pagehide`,pt),d(()=>{",
+    "after": "a.map((_,index)=>me()[index]??[]),historyBlocks:JSON.parse(JSON.stringify(n.getHistoryBlocks?.()??[])),frameHistory:a.map((_,index)=>_e()[index]??nHistory33())}]}))}catch(e){console.error(e)}}};const hide32=()=>{if(document.hidden)pause32()};document.addEventListener(`visibilitychange`,hide32);return window.addEventListener(`pagehide`,pt),d(()=>{document.removeEventListener(`visibilitychange`,hide32);",
+    "left": "],detailRanges:ue(),frameMutations:",
+    "right": "Qe=!0,pt(),V?.terminate();let e=win"
+  },
+  {
+    "offset": 494901,
+    "before": "03",
+    "after": "001",
+    "left": "innerHeight;if(Math.abs(e/t-20/9)<.",
+    "right": ")return`classic`;let n=localStorage"
+  },
+  {
+    "offset": 495186,
+    "before": "n?`yes`:`no`,u(e),window.__WIDE_BOARD__=e===`anchor`||e===`classic`&&n,window.__GI_CLASSIC_20X9__=e===`classic`&&n,e};n();let r=()=>{n();let e=ph(window.innerWidth,window.innerHeight);",
+    "after": "e===`anchor`?`no`:`yes`,u(e),window.__WIDE_BOARD__=!0,window.__GI_CLASSIC_20X9__=e!==`anchor`,e};n();let r=()=>{const mode37=n();let e=ph(window.innerWidth,window.innerHeight);\nconst clear38=mode37==='classic'&&Math.abs(e.vw/e.vh-20/9)>=.001;\nif((document.body.dataset.clear38==='yes')!==clear38){\n if(clear38)document.body.dataset.clear38='yes';else delete document.body.dataset.clear38;\n window.AndroidHost?.clearTableMargins?.(clear38);\n}\nif(mode37!=='anchor'){\n const root=document.documentElement,style=root.style;\n const box={left:0,top:0,width:e.vw,height:e.vh};\n  const fit=Math.min(box.width/1280,box.height/576);\n  // WebView already occupies the full landscape window. Never deduct cutouts.\n  const fill=mode37==='stretch'||Math.abs(box.width-box.height*20/9)<=1.62;\n  const sx=fill?box.width/1280:fit,sy=fill?box.height/576:fit;\n  style.setProperty('--sx37',String(sx));style.setProperty('--sy37',String(sy));\n style.setProperty('--x37',`${box.left+(box.width-1280*sx)/2}px`);style.setProperty('--y37',`${box.top+(box.height-576*sy)/2}px`);\n}\n",
+    "left": "ocument.body.dataset.mobileClassic=",
+    "right": "hh(e);let t=gh(e),r=document.docume"
+  },
+  {
+    "offset": 496580,
+    "before": "",
+    "after": "delete document.body.dataset.clear38,window.AndroidHost?.clearTableMargins?.(!1),",
+    "left": "ocument.body.dataset.mobileClassic,",
+    "right": "window.removeEventListener(`beforeu"
+  },
+  {
+    "offset": 498430,
+    "before": "Re(e=>1-e),_(e,(()=>{var e=w(()=>I().length>1);return()=>e()?[(()=>{var e=wv();return e._$$click=Ye,e})(),(()=>{var e=Tv();return e._$$click=()=>Fe(e=>e-1),A(()=>Me()<=0,t=>{O(e,`disabled`,t)}),e})(),(()=>{var e=Ev();return e._$$input=e=>{window.clearInterval(Ke),ke(!1),Fe(Number(e.currentTarget.value))}",
+    "after": "{pause32();Re(e=>1-e)},_(e,(()=>{var e=w(()=>I().length>1);return()=>e()?[(()=>{var e=wv();return e._$$click=Ye,e.title=`回到开头`,e})(),(()=>{var e=Tv();return e._$$click=()=>seek32(Me()-1),A(()=>Me()<=0,t=>{O(e,`disabled`,t)}),e})(),(()=>{var e=Ev();return e._$$input=e=>seek32(e.currentTarget.value)",
+    "left": "id 0):void 0})(),o),o._$$click=()=>",
+    "right": ",A(()=>({e:B(),t:Me(),a:ee()}),({e:"
+  },
+  {
+    "offset": 499050,
+    "before": "Fe(e=>e",
+    "after": "seek32(Me()",
+    "left": ">{var e=Ov();return e._$$click=()=>",
+    "right": "+1),A(()=>Me()>=B(),t=>{O(e,`disabl"
+  },
+  {
+    "offset": 499672,
+    "before": "",
+    "after": "myPlayerInfo(){return{name:Le()?`后手`:`先手`,avatarUrl:k(Le())}},get oppPlayerInfo(){return{name:Le()?`先手`:`后手`,avatarUrl:k(1-Le())}},get ",
+    "left": "n,r(Pd,{get who(){return Le()},get ",
+    "right": "state(){return pe(Le(),t().state)},"
+  },
+  {
+    "offset": 499773,
+    "before": "_e()[Me()]??e.initialHistoryBlocks??[]",
+    "after": "project32(I(),me(),_e(),ce()?e.initialHistoryBlocks:nHistory33(),Me(),Le())",
+    "left": ")]??[]},get historyBlocks(){return ",
+    "right": "}})),n})()]}),a),a._$$click=Ze,o._$"
+  },
+  {
+    "offset": 500178,
+    "before": "Be(Math.min(e,B())),",
+    "after": "const at=ue().findIndex(end=>end>e);seek32(at>=0?at:ue().length?B():e);",
+    "left": "{get logs(){return q()},onSeek:e=>{",
+    "right": "dt()}}):(()=>{var e=Nv();return _(e"
+  },
+  {
+    "offset": 500318,
+    "before": "Be(t()),",
+    "after": "seek32(t());",
+    "left": "{var e=Pv();return e._$$click=()=>{",
+    "right": "dt()},_(e,()=>Ue(t())),e})()})),e})"
+  },
+  {
+    "offset": 521786,
+    "before": "",
+    "after": "u([]);f([]);h([]);y([]);x([]);",
+    "left": "body.appendChild(e);return}let i=e;",
+    "right": "try{let n=i.gv?.replace(/^official\\"
+  },
+  {
+    "offset": 522840,
+    "before": "",
+    "after": "[]),h(t.frameMutations??[]),y(t.historyBlocks??[]),x(t.frameHistory??",
+    "left": "ray(t.detailRanges)?t.detailRanges:",
+    "right": "[])}else{let e=t.gv?.replace(/^offi"
+  }
+]

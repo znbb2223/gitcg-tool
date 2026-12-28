@@ -1,19 +1,19 @@
 /* ============================================================
    原神 UI 风格共享样式（除模拟器游戏界面以外的所有页面共用）
-   配色：深黑棕底 + 金色描边/标题 + 米白正文 + 金色角饰
+   配色：牌局记录的蓝灰面板 + 金色描边/标题 + 米白正文 + 金色角饰
    ============================================================ */
 
 :root {
-  --g-bg: #17140f;
-  --g-bg-soft: #1e1a14;
-  --g-panel: #241f17;
-  --g-panel-2: #2d261c;
+  --g-bg: #1c2430;
+  --g-bg-soft: #252e39;
+  --g-panel: #303643;
+  --g-panel-2: #384454;
   --g-gold: #d3bc8e;
   --g-gold-bright: #ecd7a4;
   --g-gold-deep: #a98d5f;
   --g-line: rgba(211, 188, 142, 0.26);
   --g-text: #ece5d8;
-  --g-muted: #a89a80;
+  --g-muted: #b6bec7;
   --g-blue: #a9c0d0;
   --g-red: #e0917c;
 
@@ -23,8 +23,8 @@
   --gold-dim: rgba(211, 188, 142, 0.18);
   --ink: #ece5d8;
   --cream: #f0e6cf;
-  --muted: #a89a80;
-  --indigo: #131009;
+  --muted: var(--g-muted);
+  --indigo: #1c2430;
 }
 
 html,
@@ -33,25 +33,25 @@ body {
   color: var(--g-text);
 }
 
-/* 深色纹理底：黑棕渐变 + 金色微光 + 斜纹 */
+/* 从棋盘的青灰过渡到记录面板的深蓝，保留暗纹。 */
 body {
-  background-color: #14100b;
+  background-color: var(--g-bg);
   background-image:
-    radial-gradient(120% 70% at 50% -18%, rgba(122, 100, 60, 0.35), transparent 62%),
-    radial-gradient(90% 60% at 108% 8%, rgba(211, 188, 142, 0.12), transparent 60%),
-    radial-gradient(120% 80% at 50% 118%, rgba(96, 74, 42, 0.4), transparent 60%),
-    linear-gradient(180deg, #1c1711 0%, #15100b 52%, #0e0a07 100%),
-    url("/assets-local/genshin/texture.svg");
+    radial-gradient(ellipse at 50% 0%, #58767775, transparent 70%),
+    repeating-linear-gradient(45deg, transparent 0 39px, #e8d8b408 39px 40px),
+    repeating-linear-gradient(-45deg, transparent 0 39px, #e8d8b408 39px 40px),
+    linear-gradient(#222d38, #17202c);
   background-attachment: fixed;
-  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat;
-  background-size: auto, auto, auto, auto, 56px 56px;
+  background-repeat: no-repeat;
 }
 
-/* 首页入口卡：蓝底 → 黑棕底 */
+/* 首页入口卡 */
 .entry {
   background:
     linear-gradient(100deg, rgba(211, 188, 142, 0.12), transparent 38%),
-    linear-gradient(165deg, rgba(48, 39, 27, 0.95), rgba(20, 16, 11, 0.97));
+    linear-gradient(165deg, #384454, #242c38);
+  border-color: #ceb68b80;
+  box-shadow: inset 0 0 0 3px #212935, inset 0 0 0 4px #d5bb852b;
 }
 .entry:hover {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 22px rgba(211, 188, 142, 0.16);
@@ -62,10 +62,10 @@ body {
   background: rgba(10, 8, 5, 0.78);
 }
 .sheet {
-  background: linear-gradient(160deg, rgba(42, 35, 24, 0.98), rgba(19, 15, 11, 0.99));
+  background: linear-gradient(160deg, #343d4b, #242b36);
 }
 .sheet-head {
-  background: linear-gradient(160deg, rgba(46, 38, 27, 0.99), rgba(27, 22, 15, 0.98));
+  background: linear-gradient(160deg, #3b495b, #303643);
 }
 
 /* 金色角饰框：四角包边 + 内衬渐变 */

@@ -29,6 +29,7 @@ import {
   CharacterVariables,
   ExtensionState,
   StateSymbol,
+  EntryStatus,
   PlungingStatus,
   getVersionBehavior,
   CURRENT_VERSION,
@@ -236,7 +237,7 @@ function emptyPlayerState(who: 0 | 1): Draft<PlayerState> {
     removedEntities: [],
     declaredEnd: false,
     canCharged: false,
-    plungingStatus: PlungingStatus.NONE,
+    plungingStatus: PlungingStatus.None,
     hasDefeated: false,
     legendUsed: false,
     skipNextTurn: false,
@@ -259,6 +260,9 @@ export function setup(state: JSX.Element): TestController {
   }
   const stateProp = state.prop as State.Prop;
   const data = stateProp.data ?? getData(stateProp.dataVersion);
+  const isOpening =
+    stateProp.phase === "initHands" || stateProp.phase === "initActives";
+  const entryStatus = isOpening ? EntryStatus.Pending : EntryStatus.Settled;
   const players: Draft<[PlayerState, PlayerState]> = [
     emptyPlayerState(0),
     emptyPlayerState(1),
@@ -368,6 +372,7 @@ export function setup(state: JSX.Element): TestController {
             [StateSymbol]: "entity",
             id,
             definition,
+            entryStatus: EntryStatus.Settled,
             variables,
             attachments: [],
           };
@@ -378,6 +383,7 @@ export function setup(state: JSX.Element): TestController {
           [StateSymbol]: "character",
           id,
           definition,
+          entryStatus,
           variables,
           entities,
         };
@@ -438,6 +444,7 @@ export function setup(state: JSX.Element): TestController {
           [StateSymbol]: "entity",
           id,
           definition,
+          entryStatus: pile ? EntryStatus.Pending : EntryStatus.Settled,
           variables: Object.fromEntries(
             Object.entries(definition.varConfigs).map(
               ([name, { initialValue }]) => [name, initialValue],
@@ -480,6 +487,7 @@ export function setup(state: JSX.Element): TestController {
           [StateSymbol]: "entity",
           id,
           definition,
+          entryStatus: EntryStatus.Settled,
           variables,
           attachments: [],
         };
@@ -507,6 +515,7 @@ export function setup(state: JSX.Element): TestController {
         [StateSymbol]: "character",
         id: nextId(),
         definition,
+        entryStatus,
         variables: Object.fromEntries(
           Object.entries(definition.varConfigs).map(([k, v]) => [
             k,
@@ -517,7 +526,7 @@ export function setup(state: JSX.Element): TestController {
       };
       player.characters.push(state as Draft<CharacterState>);
     }
-    if (player.activeCharacterId === 0) {
+    if (!isOpening && player.activeCharacterId === 0) {
       player.activeCharacterId = player.characters[0].id;
     }
   }
@@ -549,11 +558,9 @@ export function setup(state: JSX.Element): TestController {
     prevPhase: stateProp.prevPhase ?? null,
     currentTurn: stateProp.currentTurn === "opp" ? 1 : 0,
     extensions,
-    roundNumber: stateProp.roundNumber ?? 1,
+    roundNumber: stateProp.roundNumber ?? (isOpening ? 0 : 1),
     winner: null,
     players,
   };
-  const c = new TestController(gameState);
-  c._start();
-  return c;
+  return new TestController(gameState);
 }

@@ -14,7 +14,8 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { AssetFallback } from "./AssetFallback";
-import { createMemo } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
+import type { PbCharacterState } from "@gi-tcg/typings";
 import { useAssetsManager } from "./context";
 
 export const UI_ASSET_URL_BASE = (globalThis as { __UI_ASSET_BASE__?: string }).__UI_ASSET_BASE__ ??
@@ -22,6 +23,7 @@ export const UI_ASSET_URL_BASE = (globalThis as { __UI_ASSET_BASE__?: string }).
 
 export interface CardFaceProps {
   defId: number;
+  character?: PbCharacterState | null;
 }
 
 export function CardFace(props: CardFaceProps) {
@@ -37,6 +39,20 @@ export function CardFace(props: CardFaceProps) {
         <img src={image()} class="w-full h-full" />
       </AssetFallback>
       <img src={frameUrl} class="w-full h-full" />
+      <Show when={props.character}>
+        {(character) => (
+          <div class="portrait-stats">
+            <span class="portrait-health">{character().health}</span>
+            <Show when={!character().specialEnergyName}>
+              <div class="portrait-energy">
+                <For each={Array.from({ length: character().maxEnergy }, (_, i) => i)}>
+                  {(index) => <span data-charged={index < character().energy ? "yes" : "no"} />}
+                </For>
+              </div>
+            </Show>
+          </div>
+        )}
+      </Show>
     </div>
   );
 }

@@ -129,7 +129,7 @@ define skill {
 /**
  * @id 1104
  * @name 重云
- * @hp 10
+ * @hp 11
  * @energy 3
  * @description
  * 「夏天啊，你还是悄悄过去吧…」
@@ -138,7 +138,7 @@ define character {
   id 1104 as Chongyun;
   since "v3.3.0";
   tags cryo, claymore, liyue;
-  health 10;
+  health 11;
   energy 3;
   skills Demonbane, ChonghuasLayeredFrost, CloudpartingStar;
 };
@@ -154,13 +154,12 @@ define character {
  * 使我方单手剑、双手剑或长柄武器角色的普通攻击伤害+1。
  * （牌组中包含重云，才能加入牌组）
  */
-define card {
+define equipment {
   id 211041 as SteadyBreathing;
   since "v3.3.0";
   cost DiceType.Cryo, 3;
-  talent Chongyun {
-    on staged {
-      :useSkill(ChonghuasLayeredFrost);
-    };
+  talent Chongyun;
+  on staged {
+    :useSkill(ChonghuasLayeredFrost);
   };
 };

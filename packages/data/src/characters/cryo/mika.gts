@@ -195,7 +195,7 @@ define skill {
 /**
  * @id 1117
  * @name 米卡
- * @hp 10
+ * @hp 11
  * @energy 2
  * @description
  * 翎羽如穗，绘摹殊境。
@@ -204,7 +204,7 @@ define character {
   id 1117 as Mika;
   since "v6.4.0";
   tags cryo, pole, mondstadt;
-  health 10;
+  health 11;
   energy 2;
   skills SpearOfFavoniusArrowsPassage,
     StarfrostSwirl,
@@ -222,13 +222,12 @@ define character {
  * 装备有此卡牌的米卡在场时，灵风触发后会额外使该角色本回合下次「普通攻击」造成的物理伤害+2。
  * （牌组中包含米卡，才能加入牌组）
  */
-define card {
+define equipment {
   id 211171 as CompanionsCounsel;
   since "v6.4.0";
   cost DiceType.Cryo, 3;
-  talent Mika {
-    on staged {
-      :useSkill(StarfrostSwirl);
-    };
+  talent Mika;
+  on staged {
+    :useSkill(StarfrostSwirl);
   };
 };

@@ -395,6 +395,15 @@
     background: rgba(240, 214, 160, 0.16);
     color: #f5e6c8;
   }
+
+  .layout39 .setting-note{margin:5px 0 6px}
+  #layoutModes{grid-template-columns:1fr;gap:6px;margin-top:6px}
+  #layoutModes button{display:grid;grid-template-columns:12px 104px 1fr;align-items:center;gap:9px;text-align:left;font-weight:600;min-height:44px;padding:8px 11px}
+  #layoutModes button::before{content:'';box-sizing:border-box;width:12px;height:12px;border:1px solid #93a1af;border-radius:50%}
+  #layoutModes button[data-active=true]::before{background:#f6da98;border:2px solid #f6da98;box-shadow:inset 0 0 0 2px #413e38}
+  #layoutModes button span{font-size:11.5px;line-height:1.5;font-weight:400;color:#becada}
+  #layoutModes button[data-active=true] span{color:#efe0bf}
+  @media(max-width:440px){#layoutModes button{grid-template-columns:12px 1fr;row-gap:3px}#layoutModes button span{grid-column:2}}
 </style>
   </head>
   <body>
@@ -417,8 +426,8 @@
             <div class="setting-text">
               <div class="setting-title">AI 数据备份</div>
               <div class="setting-note">
-                把对局日志（训练 + 对局经验）、决策记忆和对局日志打包成一个文件；<br />
-                换机或重装后导入即可继承，不用从头训练。<br />
+                备份训练与对局经验、决策记忆、对局日志和 AI 设置。<br />
+                已有经验时，版本不同会取消整次导入。<br />
                 导出位置：<b>下载/七圣召唤工具/AI数据备份/</b>
               </div>
             </div>
@@ -436,7 +445,7 @@
               <div class="setting-title">牌组库备份</div>
               <div class="setting-note">
                 导出你在组牌器／实验室里攒下的自建、AI 组牌与手动添加的牌组；<br />
-                换机或重装后导入，按牌组指纹合并，不会重复。<br />
+                按牌组指纹去重，合并后超过 400 套将取消整次导入。<br />
                 导出位置：<b>下载/七圣召唤工具/牌组库备份/</b>
               </div>
             </div>
@@ -449,21 +458,15 @@
           <div class="backup-note" id="decksNote"></div>
         </div>
         <div class="setting">
-          <div class="setting-row">
-            <div class="setting-text">
-              <div class="setting-title">对局界面布局</div>
-              <div class="setting-note">
-                <b>20:9 等比</b>：画面固定 20:9 等比缩放，多出的边用木纹背景填充；<br />
-                <b>20:9 拉伸填充</b>：画面铺满整个屏幕，非 20:9 屏幕会整体拉伸变形；<br />
-                <b>锚点偏移</b>：角色、手牌、牌堆按十字中心锚定偏移，任何屏幕比例都不变形不裁切。<br />
-                选择会自动记住，切换后重新开始一局生效。
-              </div>
+          <div class="layout39">
+            <div class="setting-title" id="layoutTitle">对局界面布局</div>
+            <div class="setting-note">20:9 屏幕下，三种方案显示一致。其他比例可按偏好选择：</div>
+            <div class="layout-modes" id="layoutModes" role="group" aria-labelledby="layoutTitle">
+              <button type="button" data-mode="classic">20:9 等比<span>完整保留牌桌比例，多余区域留空。</span></button>
+              <button type="button" data-mode="stretch">20:9 拉伸填充<span>拉伸整张牌桌铺满屏幕，卡牌会随之变形。</span></button>
+              <button type="button" data-mode="anchor">自适应布局<span>卡牌保持原比例，位置和间距随屏幕调整。</span></button>
             </div>
-            <div class="layout-modes" id="layoutModes">
-              <button type="button" data-mode="classic">20:9 等比<br /><span>等比缩放，留边填背景</span></button>
-              <button type="button" data-mode="stretch">20:9 拉伸填充<br /><span>铺满屏幕，画面会拉伸</span></button>
-              <button type="button" data-mode="anchor">锚点偏移<br /><span>十字中心锚定，不变形（推荐）</span></button>
-            </div>
+            <div class="setting-note">自动保存，下次开局生效。</div>
           </div>
         </div>
         <div class="setting">
@@ -504,7 +507,7 @@
       <div class="emblem"></div>
       <h1>七圣召唤工具</h1>
       <div class="divider"><span>◆</span></div>
-      <div class="version">数据版本 7.2.0 · 构建 <b id="buildNo">0.11.158</b></div>
+      <div class="version">数据版本 7.3.0 · 构建 <b id="buildNo">0.11.180</b></div>
     </header>
 
     <div class="entries">
@@ -553,10 +556,10 @@
     <div class="stats">
       <div>对局日志 · <b id="expGames">读取中…</b></div>
       <div>缓存日志 · <b id="cacheCount">读取中…</b></div>
-      <div class="tip">对局日志（训练 + 对局经验）全应用共用；清应用缓存会一起清掉缓存日志与本地记忆，建议先在设置里导出备份。</div>
+      <div class="tip">清理缓存日志不会清除牌组和本地记忆。卸载或清除应用数据前，请先在设置里分别导出牌组和 AI 数据。</div>
     </div>
 
-    <script>
+    <script type="module">
       // 设置面板：目前只有「牌组图渲染画质」，存在 localStorage，两个页面各自读取
       {
         // 对局布局三种模式：contain（固定 20:9 不拉伸）/ cover（20:9 等比铺满裁切）/ fill（自适应拉伸）
@@ -632,11 +635,6 @@
             return [];
           }
         };
-        const fingerprint = (deck) => {
-          const chars = [...(deck.chars ?? deck.characters ?? [])].sort((a, b) => a - b).join(",");
-          const cards = [...(deck.cards ?? [])].sort((a, b) => a - b).join(",");
-          return `${chars}|${cards}`;
-        };
         document.getElementById("exportDecks").addEventListener("click", () => {
           const decks = readDecks();
           if (decks.length === 0) {
@@ -677,23 +675,38 @@
           }
           try {
             const payload = JSON.parse(await file.text());
-            const incoming = Array.isArray(payload) ? payload : (payload.decks ?? []);
-            const current = readDecks();
-            const seen = new Set(current.map(fingerprint));
+            const incoming = Array.isArray(payload) ? payload : payload.decks;
+            const { storedKey, decodeComplete, deckKey } = await import("./src/deck-identity.ts");
+            const current = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+            if (!Array.isArray(current) || !Array.isArray(incoming)) {
+              throw new Error("invalid deck list");
+            }
+            const seen = new Set(current.map((item) => storedKey(item)));
             let added = 0;
+            let invalid = 0;
             for (const deck of incoming) {
-              const fp = fingerprint(deck);
-              if (!fp || seen.has(fp)) {
+              const decoded = deck?.code ? decodeComplete(deck.code) : null;
+              const chars = deck?.chars ?? deck?.characters ?? decoded?.characters;
+              const cards = deck?.cards ?? decoded?.cards;
+              const fp = deckKey(chars, cards, "composition");
+              if (!fp || (deck.code && (!decoded || deckKey(chars, cards) !== deckKey(decoded.characters, decoded.cards)))) {
+                invalid += 1;
                 continue;
               }
+              if (seen.has(fp)) continue;
               seen.add(fp);
-              current.unshift(deck);
+              current.unshift({ ...deck, chars, cards });
               added += 1;
             }
-            localStorage.setItem(KEY, JSON.stringify(current.slice(0, 400)));
-            note.textContent = `导入完成：新增 ${added} 套，当前共 ${Math.min(current.length, 400)} 套`;
+            if (current.length > 400) {
+              note.textContent = `导入已取消：合并后将有 ${current.length} 套，超过 400 套上限；现有牌组未改动。`;
+              return;
+            }
+            if (added) localStorage.setItem(KEY, JSON.stringify(current));
+            note.textContent = `导入完成：新增 ${added} 套，当前共 ${current.length} 套` +
+              (invalid ? `；跳过 ${invalid} 套不完整或码表不符的牌组` : "");
           } catch {
-            note.textContent = "导入失败：文件不是牌组库备份";
+            note.textContent = "导入失败，请检查本地牌组、备份格式和剩余空间。";
           } finally {
             event.target.value = "";
           }
@@ -730,7 +743,7 @@
         if (raw) {
           const learning = JSON.parse(raw);
           document.getElementById("expGames").textContent =
-            `${learning.games ?? 0} 局 · 版本 ${learning.gameVersion ?? "7.2.0"}`;
+            `${learning.games ?? 0} 局 · 版本 ${learning.gameVersion ?? "未知"}`;
         } else {
           document.getElementById("expGames").textContent = "内置 70,102 局社区战绩种子（开局即有基础判断）";
         }
@@ -810,35 +823,32 @@
             if (parsed?.kind !== "gi-tcg-ai-experience-bundle") {
               throw new Error("not bundle");
             }
-            // 学习数据：局数多的那份为主，牌组表取并集、局数取大
-            const current = readJson(EXP_KEY, null);
+            // 学习数据：只合并同一数据版本，避免跨版本混算胜负与平局。
+            const current = JSON.parse(localStorage.getItem(EXP_KEY) ?? "null");
             const incoming = parsed.learning ?? null;
+            if (incoming && current && (current.gameVersion !== incoming.gameVersion ||
+                !current.gameVersion || current.gameVersion === "unknown")) {
+              note.textContent = `数据版本不同（当前 ${current.gameVersion ?? "未知"}，备份 ${incoming.gameVersion ?? "未知"}），未导入 AI 经验；可先导出当前备份。`;
+              return;
+            }
             if (incoming) {
-              const base = (current?.games ?? 0) >= (incoming.games ?? 0) ? current : incoming;
+              const base = current && current.games >= incoming.games ? current : incoming;
               const other = base === current ? incoming : current;
               const merged = { ...base };
-              merged.decks = { ...(other?.decks ?? {}), ...(base?.decks ?? {}) };
-              for (const [key, deck] of Object.entries(other?.decks ?? {})) {
-                const mine = merged.decks[key];
-                if (mine && (deck.games ?? 0) > (mine.games ?? 0)) {
-                  merged.decks[key] = deck;
-                }
-              }
-              for (const bucket of ["cards", "characters"]) {
+              // 快照可能重叠：只选整条记录，不单独取胜场和平局的最大值。
+              for (const bucket of ["cards", "characters", "decks", "versions"]) {
                 const out = { ...(other?.[bucket] ?? {}) };
                 for (const [id, entry] of Object.entries(base?.[bucket] ?? {})) {
                   const prev = out[id];
-                  out[id] = prev
-                    ? {
-                        games: Math.max(prev.games ?? 0, entry.games ?? 0),
-                        wins: Math.max(prev.wins ?? 0, entry.wins ?? 0),
-                        draws: Math.max(prev.draws ?? 0, entry.draws ?? 0),
-                      }
-                    : entry;
+                  out[id] = prev && prev.games > entry.games ? prev : entry;
                 }
                 merged[bucket] = out;
               }
               merged.games = Math.max(current?.games ?? 0, incoming.games ?? 0);
+              if (Object.values(merged.versions).reduce((sum, row) => sum + row.games, 0) > merged.games) {
+                note.textContent = "版本统计冲突，已取消整次导入。";
+                return;
+              }
               merged.updatedAt = Date.now();
               localStorage.setItem(EXP_KEY, JSON.stringify(merged));
             }
@@ -879,6 +889,8 @@
             setTimeout(() => location.reload(), 900);
           } catch {
             note.textContent = "导入失败：不是有效的 AI 备份文件";
+          } finally {
+            fileInput.value = "";
           }
         });
       }
@@ -1083,4 +1095,3 @@
   }
 </style>
     <link rel="stylesheet" href="/genshin-ui.css" />
-

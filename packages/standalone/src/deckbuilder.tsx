@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show, untrack } from "solid-js";
 import { render } from "@solidjs/web";
 import { DeckBuilder } from "@gi-tcg/deck-builder";
 import "@gi-tcg/deck-builder/style.css";
@@ -6,6 +6,7 @@ import { DEFAULT_ASSETS_MANAGER } from "@gi-tcg/assets-manager";
 import "./deckbuilder.css";
 import { validateDeckRules } from "./deck-rules";
 import { sortCardsForShare } from "./deck-order";
+import { deckKey, storedKey } from "./deck-identity";
 import { buildDeck as aiBuildDeck, validateDeck as aiValidateDeck } from "@gi-tcg/ai";
 import { encodeShareImage, renderDeckShareImage, saveShareImage } from "./share-image";
 
@@ -79,8 +80,6 @@ interface LibraryDeck {
 }
 
 const USER_DECKS_KEY = "gi-tcg-user-decks-v1";
-const fingerprint = (deck: DeckValue) =>
-  `${[...deck.characters].sort((a, b) => a - b).join(",")}|${[...deck.cards].sort((a, b) => a - b).join(",")}`;
 
 let libraryCache: LibraryDeck[] | null = null;
 async function loadLibrary(): Promise<LibraryDeck[]> {
@@ -109,7 +108,7 @@ async function generateByAi(legalCheck: boolean): Promise<{ deck: DeckValue; sou
       const built = aiBuildDeck({
         deckData,
         seed: Date.now() >>> 0,
-        deckStrength: Math.random() < 0.6 ? "strong" : "balanced",
+        deckStrength: Math.random() < 0.6 ? "strong" : "random",
       }) as DeckValue;
       return {
         deck: { characters: [...built.characters], cards: [...built.cards] },
@@ -120,7 +119,7 @@ async function generateByAi(legalCheck: boolean): Promise<{ deck: DeckValue; sou
       const built = aiBuildDeck({
         deckData,
         seed: (Date.now() + attempt * 7919) >>> 0,
-        deckStrength: Math.random() < 0.6 ? "strong" : "balanced",
+        deckStrength: Math.random() < 0.6 ? "strong" : "random",
       }) as DeckValue;
       // 组牌器规则 + 引擎级校验（卡牌存在、天赋角色匹配、元素共鸣）
       const localErrors = validateDeckRules(built, { isLegend: isLegendCard });
@@ -139,7 +138,10 @@ async function generateByAi(legalCheck: boolean): Promise<{ deck: DeckValue; sou
     // 组牌失败就走牌组库兜底
   }
   const library = await loadLibrary();
-  const libraryDeckData = await DEFAULT_ASSETS_MANAGER.getDeckData();
+  const libraryDeckData = await DEFAULT_ASSETS_MANAGER.getDeckData().catch(() => null);
+  if (!libraryDeckData) {
+    return null;
+  }
   const isLegalDeck = (deck: LibraryDeck) =>
     legalCheck
       ? (deck.games ?? 0) >= 8 &&
@@ -159,13 +161,11 @@ async function generateByAi(legalCheck: boolean): Promise<{ deck: DeckValue; sou
   );
   const total = weights.reduce((a, b) => a + b, 0);
   let roll = Math.random() * total;
-  for (let i = 0; i < decks.length; i++) {
-    roll -= weights[i];
-    if (roll <= 0) {
-      return { characters: [...decks[i].chars], cards: [...decks[i].cards] };
-    }
-  }
-  return { characters: [...decks[0].chars], cards: [...decks[0].cards] };
+  const picked = decks.find((_, i) => (roll -= weights[i]) <= 0) ?? decks[0];
+  return {
+    deck: { characters: [...picked.chars], cards: [...picked.cards] },
+    source: "library",
+  };
 }
 
 /** 随机：从素材里随机凑一套（合法性检查开启时强制 3 角色 / 30 张 / 每种最多 2 张） */
@@ -176,7 +176,7 @@ async function randomDeck(legalCheck: boolean): Promise<DeckValue | null> {
       const built = aiBuildDeck({
         deckData,
         seed: (Date.now() + attempt * 131) >>> 0,
-        deckStrength: "balanced",
+        deckStrength: "random",
       }) as DeckValue;
       if (!legalCheck) {
         return { characters: [...built.characters], cards: [...built.cards] };
@@ -230,7 +230,11 @@ function DeckBuilderPage() {
     }
     try {
       const code = DEFAULT_ASSETS_MANAGER.encode(deck() as never);
-      await navigator.clipboard?.writeText(code);
+      if (!navigator.clipboard) {
+        prompt("请手动复制牌组码", code);
+        return;
+      }
+      await navigator.clipboard.writeText(code);
       alert(`牌组码已复制：\n${code}`);
     } catch (e) {
       alert(`复制失败：${e instanceof Error ? e.message : String(e)}`);
@@ -301,21 +305,22 @@ function DeckBuilderPage() {
       setNote("先补齐角色和 30 张行动牌、并满足天赋/共鸣限制再入库");
       return;
     }
-    let stored: LibraryDeck[] = [];
+    const normalized = await normalizeDeck(current);
+    let stored: LibraryDeck[];
     try {
       stored = JSON.parse(localStorage.getItem(USER_DECKS_KEY) ?? "[]");
       if (!Array.isArray(stored)) {
-        stored = [];
+        throw new Error();
       }
     } catch {
-      stored = [];
+      setNote("牌组库读取失败，已停止写入以保护原牌组");
+      return;
     }
-    const fp = fingerprint(current);
-    if (stored.some((deck) => fingerprint({ characters: deck.chars, cards: deck.cards }) === fp)) {
+    const fp = deckKey(current.characters, current.cards, "composition");
+    if (fp && stored.some((item) => storedKey(item) === fp)) {
       setNote("这套牌已经在牌组库里了");
       return;
     }
-    const normalized = await normalizeDeck(current);
     const code = DEFAULT_ASSETS_MANAGER.encode(normalized as never);
     stored.unshift({
       id: `manual-${Date.now().toString(36)}`,
@@ -384,24 +389,28 @@ function DeckBuilderPage() {
   };
 
   // 系统返回键：先关牌组图弹窗，否则回上一页
-  (window as { __dshBack?: () => string }).__dshBack = () => {
+  (window as { __dshBack?: () => string }).__dshBack = () => untrack(() => {
+    const close = document.querySelector<HTMLButtonElement>(".gi-card-viewer[data-shown] .gi-card-viewer-close");
+    if (close) {
+      close.click();
+      return "handled";
+    }
     if (shareImage()) {
       setShareImage(null);
       return "handled";
     }
     return "back";
-  };
+  });
 
-  const importCode = () => {
+  const importCode = async () => {
     const code = prompt("输入牌组码：");
     if (!code) {
       return;
     }
     try {
-      void normalizeDeck(DEFAULT_ASSETS_MANAGER.decode(code.trim()) as DeckValue).then((value) => {
-        setDeck(value);
-        setErrors([]);
-      });
+      const value = await normalizeDeck(DEFAULT_ASSETS_MANAGER.decode(code.trim()));
+      setDeck(value);
+      refreshErrors();
     } catch (e) {
       alert(`解析失败：${e instanceof Error ? e.message : String(e)}`);
     }
@@ -411,7 +420,7 @@ function DeckBuilderPage() {
     <div class="deckbuilder-page">
       <header class="deckbuilder-bar">
         <div class="deckbuilder-bar__main">
-          <button onClick={() => location.replace("index.html")}>返回</button>
+          <button onClick={() => location.replace("/hub.html")}>返回首页</button>
           <b>组牌器</b>
           <span
             class="deckbuilder-status"
@@ -474,9 +483,7 @@ function DeckBuilderPage() {
       </Show>
       <Show when={errors().length > 0}>
         <div class="deckbuilder-errors">
-          {errors().map((e) => (
-            <div>· {e}</div>
-          ))}
+          <For each={errors()}>{(error) => <div>· {error}</div>}</For>
         </div>
       </Show>
       <main class="deckbuilder-body">

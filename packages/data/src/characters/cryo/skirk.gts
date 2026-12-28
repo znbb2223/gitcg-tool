@@ -80,7 +80,7 @@ define status {
  * 我方丝柯克附属七相一闪。
  * 回合开始或我方执行切换后：舍弃此牌，获得1点蛇之狡谋。
  */
-define card {
+define eventCard {
   id 111161 as MutualWeaponsMentorship;
   undiscoverable;
   addTarget $.my.character.def(Skirk);
@@ -106,7 +106,7 @@ define card {
  * @description
  * 战斗行动：我方手牌中存在当前元素骰费用为3的手牌时，舍弃1张当前元素骰费用为3的手牌，我方丝柯克获得2点蛇之狡谋。
  */
-define card {
+define eventCard {
   id 111163 as VoidRift;
   undiscoverable;
   tags action;
@@ -179,7 +179,7 @@ define skill {
 /**
  * @id 11163
  * @name 极恶技·灭
- * @cost 3*Cryo, 2*_special_energy
+ * @cost 3*Cryo, 2*SpecialEnergy
  * @description
  * 消耗所有蛇之狡谋，造成等同于消耗蛇之狡谋数量的冰元素伤害，对后台角色造成2点穿透伤害，如果消耗了7点蛇之狡谋，则改为对后台角色造成3点穿透伤害。
  */
@@ -187,8 +187,8 @@ define skill {
   id 11163 as HavocRuin;
   skillType burst;
   cost DiceType.Cryo, 3;
-  filter :( :self.variables.serpentsSubtlety! >= 2 );
-  const subtilty = :self.variables.serpentsSubtlety!;
+  cost DiceType.SpecialEnergy, 2;
+  const subtilty = :self.variables.serpentsSubtlety! + (:isPreview ? 0 : 2);
   :self.variables.serpentsSubtlety = 0;
   if (subtilty >= 7) {
     :damage(DamageType.Piercing, 3, $.opp.standby);
@@ -273,7 +273,7 @@ define character {
  * @hp 10
  * @energy 0
  * @description
- * 
+ *
  */
 define character {
   id 6605 as Skirk01;
@@ -294,21 +294,20 @@ define character {
  * 装备有此牌的丝柯克在场，我方打出或舍弃虚境裂隙时：对敌方出战角色造成1点冰元素伤害。（每回合1次）
  * （牌组中包含丝柯克，才能加入牌组）
  */
-define card {
+define equipment {
   id 211161 as FarToFall;
   since "v6.3.0";
   cost DiceType.Cryo, 1;
-  talent [Skirk, Skirk01], none {
-    on playCard {
-      when :( :e.card.definition.id === VoidRift );
-      usage perRound, 1 { name "usagePerRound1"; };
-      :damage(DamageType.Cryo, 1, $.opp.active);
-    };
-    on discard {
-      when :( :e.entity.definition.id === VoidRift );
-      usage perRound, 1 { name "usagePerRound1"; };
-      :damage(DamageType.Cryo, 1, $.opp.active);
-    };
+  talent [Skirk, Skirk01], none;
+  on playCard {
+    when :( :e.card.definition.id === VoidRift );
+    usage perRound, 1 { name "usagePerRound1"; };
+    :damage(DamageType.Cryo, 1, $.opp.active);
+  };
+  on discard {
+    when :( :e.entity.definition.id === VoidRift );
+    usage perRound, 1 { name "usagePerRound1"; };
+    :damage(DamageType.Cryo, 1, $.opp.active);
   };
 };
 

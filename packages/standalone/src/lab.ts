@@ -1,6 +1,7 @@
 import { DEFAULT_ASSETS_MANAGER } from "@gi-tcg/assets-manager";
 import { encodeShareImage, shareImageExt } from "./share-image";
 import { validateDeckRules } from "./deck-rules";
+import { codeKey, deckKey, lineupKey } from "./deck-identity";
 import {
   EXPERIENCE_SEED,
   cardWeights,
@@ -64,7 +65,7 @@ function saveLabLearning() {
 const expStat = document.getElementById("expStat") as HTMLDivElement;
 const expStat2 = document.getElementById("expStat2") as HTMLDivElement;
 function updateExpStat() {
-  const text = `对局日志：${learning.games} 局 · ${Object.keys(learning.cards).length} 张牌 · 版本 ${learning.gameVersion ?? "7.2.0"}`;
+  const text = `对局日志：${learning.games} 局 · ${Object.keys(learning.cards).length} 张牌 · 版本 ${learning.gameVersion ?? "未知"}`;
   expStat.textContent = text;
   expStat2.textContent = text;
 }
@@ -145,7 +146,10 @@ cpuEl.textContent = `检测到 ${cpuCount} 个 CPU 核心；搜索会用 ${Math.
 
 let running = false;
 let lastTarget: Deck | null = null;
+let resultSort: "default" | "rate" | "games" | "lib" = "default";
 type ResultItem = {
+  style?: string;
+  cards?: number[];
   rate: number;
   code: string;
   games: number;
@@ -200,8 +204,9 @@ const loadDeckIndex = async () => {
 };
 void loadDeckIndex().then(() => {
   for (const [code, entry] of Object.entries(deckIndex ?? {})) {
-    if (entry.c && entry.k) {
-      libraryByFp.set(deckFingerprint(entry.c, entry.k), { ...entry, id: entry.id || code });
+    const fp = indexEntryKey(entry, code);
+    if (fp && !libraryByFp.has(fp)) {
+      libraryByFp.set(fp, entry);
     }
   }
   loadUserDecksIntoIndex();
@@ -211,11 +216,46 @@ void loadDeckIndex().then(() => {
   }
 });
 
-const deckFingerprint = (chars: number[], cards: number[]) =>
-  `${[...chars].sort((a, b) => a - b).join(",")}|${[...cards].sort((a, b) => a - b).join(",")}`;
-
-/** 牌组库指纹 → 条目（社区库 + 本地自添加/实验室新发现） */
+/** 仅索引牌组库，临时候选不能充当历史胜率来源。 */
 const libraryByFp = new Map<string, DeckIndexEntry>();
+
+function indexEntryKey(entry: DeckIndexEntry, code: string) {
+  return entry.c?.length === 3 && entry.k?.length === 30
+    ? deckKey(entry.c, entry.k)
+    : codeKey(code);
+}
+
+function resultKey(item: ResultItem) {
+  return item.cards?.length === 30 ? deckKey(item.chars, item.cards) : codeKey(item.code);
+}
+
+// 旧会话只折叠展示，不迁移原记录，也不累加来源不明的局数。
+function distinctResults(items: ResultItem[]) {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = resultKey(item);
+    if (!key) {
+      return true;
+    }
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+function lookupResult(item: ResultItem) {
+  const fp = resultKey(item);
+  if (!fp) {
+    return undefined;
+  }
+  const exact = deckIndex?.[item.code];
+  if (exact && indexEntryKey(exact, item.code) === fp) {
+    return exact;
+  }
+  return libraryByFp.get(fp);
+}
 
 const USER_DECKS_KEY = "gi-tcg-user-decks-v1";
 const loadUserDecksIntoIndex = () => {
@@ -237,8 +277,8 @@ const loadUserDecksIntoIndex = () => {
       if (!deck?.chars || !deck?.cards) {
         continue;
       }
-      const fp = deckFingerprint(deck.chars, deck.cards);
-      if (libraryByFp.has(fp)) {
+      const fp = deckKey(deck.chars, deck.cards);
+      if (!fp || libraryByFp.has(fp)) {
         // 社区牌组优先：同指纹的本地条目（含误写的实验室新发现）不再覆盖展示
         continue;
       }
@@ -271,7 +311,7 @@ function render() {
     saveLabState();
   }
   for (const style of ["all"]) {
-    const items = [...(lists.all ?? [])].sort((a, b) => {
+    const items = distinctResults(lists.all ?? []).sort((a, b) => {
       if (resultSort === "rate") {
         return b.rate - a.rate;
       }
@@ -279,8 +319,8 @@ function render() {
         return b.games - a.games;
       }
       if (resultSort === "lib") {
-        const wa = deckIndex?.[a.code]?.w ?? 0;
-        const wb = deckIndex?.[b.code]?.w ?? 0;
+        const wa = lookupResult(a)?.w ?? 0;
+        const wb = lookupResult(b)?.w ?? 0;
         return wb - wa;
       }
       return 0;
@@ -311,11 +351,11 @@ function render() {
       card.dataset.elements = item.elements.join(" ");
       card.dataset.damage = item.damage;
       card.dataset.chars = item.chars.join(" ");
-      const knownMeta = deckIndex?.[item.code];
+      const known = lookupResult(item);
       const archetype =
-        knownMeta?.role ?? knownMeta?.tags?.[0] ?? (item.style ? "实验室候选" : "候选");
+        known?.role ?? known?.tags?.[0] ?? (item.style ? "实验室候选" : "候选");
       const chips = [
-        `<span class="chip">${archetype}</span>`,
+        `<span class="chip">${escapeHtml(archetype)}</span>`,
         ...item.elements.map((element) => `<span class="tag">${ELEMENTS[element] ?? element}</span>`),
         `<span class="tag">${DAMAGE_LABELS[item.damage] ?? item.damage}</span>`,
       ].join("");
@@ -328,36 +368,7 @@ function render() {
         )
         .join("");
       const ratePct = Math.round(item.rate * 100);
-      // 实验室新发现不再入库：只作为本次搜索的临时牌组展示，
-      // 点开仍跳牌组库（牌组库侧按临时牌组渲染详情）
-      let known = deckIndex?.[item.code];
-      if (!known) {
-        const fp = deckFingerprint(item.chars, (item as { cards?: number[] }).cards ?? []);
-        known = libraryByFp.get(fp);
-        if (!known && deckIndex !== null && (item as { cards?: number[] }).cards?.length === 30) {
-          const cards = (item as { cards: number[] }).cards;
-          const entry: DeckIndexEntry = {
-            id: "",
-            t: "实验室新发现",
-            tags: ["实验室新发现"],
-            at: [],
-            role: groupTitle,
-            tier: "?",
-            style,
-            w: item.rate,
-            g: item.games,
-            a: "",
-            c: [...item.chars],
-            k: [...cards],
-          };
-          try {
-            libraryByFp.set(fp, entry);
-            known = entry;
-          } catch {
-            // 忽略
-          }
-        }
-      }
+      card.dataset.positionKey = resultKey(item) ?? "";
       const titleLine = known
         ? `<div class="r-title">${escapeHtml(known.t)}</div>`
         : `<div class="r-title r-new">实验室新发现</div>`;
@@ -365,7 +376,7 @@ function render() {
         ? `<div class="r-meta">${escapeHtml(known.role || "")}${
             known.a ? ` · ${escapeHtml(known.a)}` : ""
           } · 牌组库 ${Math.round(known.w * 100)}%（${known.g} 局）</div>`
-        : `<div class="r-meta">牌组库里还没有这套，点卡片复制牌组码</div>`;
+        : `<div class="r-meta">牌组库未收录该站位，点卡片查看临时牌组</div>`;
       const libTagNames = known
         ? [...new Set([known.role, ...(known.at ?? []), ...(known.tags ?? [])].filter(Boolean))]
         : [];
@@ -446,7 +457,7 @@ async function search(style: string, target: Deck, deadline: number) {
   let games = 0;
   let iterations = 0;
   let localBest: { deck: Deck; rate: number } | null = null;
-  const charKeyOf = (deck: Deck) => [...deck.characters].sort((a, b) => a - b).join(",");
+  const charKeyOf = (deck: Deck) => lineupKey(deck.characters);
   log(`${style === "any" ? "不限风格" : STYLES[style as Style]} 开始搜索`);
   while (running && Date.now() < deadline) {
     const list = (lists[style] ??= []);
@@ -474,7 +485,12 @@ async function search(style: string, target: Deck, deadline: number) {
       continue;
     }
     const charKey = charKeyOf(candidate);
-    if (list.filter((item) => item.charKey === charKey).length >= 2) {
+    const positionKey = deckKey(candidate.characters, candidate.cards);
+    if (
+      !positionKey ||
+      list.some((item) => resultKey(item) === positionKey) ||
+      list.filter((item) => item.charKey === charKey).length >= 2
+    ) {
       continue;
     }
     let wins = 0;
@@ -530,7 +546,7 @@ async function search(style: string, target: Deck, deadline: number) {
       list.length = Math.min(list.length, 12);
       // 统一结果池：不再按「快攻/中速/控制」分组，所有候选按击败率进同一个列表
       const unified = (lists.all ??= []);
-      if (!unified.some((item) => item.code === code)) {
+      if (!unified.some((item) => resultKey(item) === positionKey)) {
         unified.push(entry);
         unified.sort((a, b) => b.rate - a.rate);
         unified.length = Math.min(unified.length, 36);
@@ -645,7 +661,7 @@ if (importExpBtn) {
 const exportExpBtn = document.getElementById("exportExp") as HTMLButtonElement;
 exportExpBtn.addEventListener("click", () => {
   saveLabLearning();
-  const name = `ai-experience-lab-7.2.0-${new Date().toISOString().slice(0, 10)}.json`;
+  const name = `ai-experience-lab-7.3.0-${new Date().toISOString().slice(0, 10)}.json`;
   saveTextFile(name, JSON.stringify({ exportedAt: new Date().toISOString(), learning }, null, 1), "AI经验库");
   logOp(`对局日志已导出：${name}（${learning.games} 局）`);
 });
@@ -707,27 +723,23 @@ async function runWorkerSearch(target: Deck, styles: string[], deadline: number)
           style?: string;
         };
         if (msg.type === "candidate" && msg.chars && msg.cards) {
-          // 规范牌组码：角色与卡牌按 id 排序后再编码，
-          // 与牌组库的规范码一致，才能在库中命中同一副牌
-          const sortedChars = [...msg.chars].sort((a, b) => a - b);
-          const sortedCards = [...msg.cards].sort((a, b) => a - b);
-          const code = DEFAULT_ASSETS_MANAGER.encode({
-            characters: sortedChars,
-            cards: sortedCards,
-          });
+          // 站位必须与实际推演一致；偏移量、行动牌排列只影响分享文本。
+          const positionKey = deckKey(msg.chars, msg.cards);
           const unified = (lists.all ??= []);
-          if (unified.some((item) => item.code === code)) {
+          if (!positionKey || unified.some((item) => resultKey(item) === positionKey)) {
             return;
           }
+          const deck = { characters: msg.chars, cards: msg.cards };
+          const code = DEFAULT_ASSETS_MANAGER.encode(deck);
           unified.push({
             rate: msg.rate ?? 0,
             code,
             games: msg.games ?? 0,
-            chars: sortedChars,
-            cards: sortedCards,
+            chars: deck.characters,
+            cards: deck.cards,
             charKey: msg.charKey ?? "",
-            elements: elementsOf({ characters: sortedChars, cards: sortedCards }),
-            damage: damageOf({ characters: sortedChars, cards: sortedCards }),
+            elements: elementsOf(deck),
+            damage: damageOf(deck),
             style: msg.style ?? style,
           });
           unified.sort((a, b) => b.rate - a.rate);
@@ -816,13 +828,18 @@ startButton.addEventListener("click", async () => {
     .flat()
     .filter((item) => item.games >= Math.min(6, readGamesSetting()))
     .sort((a, b) => b.rate - a.rate)[0];
-  if (best && code) {
+  const targetKey = deckKey(target.characters, target.cards);
+  if (best && targetKey) {
     try {
       const KEY = "gi-tcg-counter-overrides-v1";
       const store = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-      const prev = store[code];
+      // 保留按码存储的旧格式；同站位有多个历史键时只更新最优项，不合并局数。
+      const storedCode = Object.keys(store)
+        .filter((key) => codeKey(key) === targetKey)
+        .sort((a, b) => (store[b]?.rate ?? 0) - (store[a]?.rate ?? 0))[0] ?? code;
+      const prev = store[storedCode];
       if (!prev || best.rate > (prev.rate ?? 0)) {
-        store[code] = {
+        store[storedCode] = {
           counterCode: best.code,
           rate: best.rate,
           games: best.games,
@@ -839,8 +856,6 @@ startButton.addEventListener("click", async () => {
     }
   }
 });
-
-render();
 
 // ---------- 牌组分享图 ----------
 
@@ -969,7 +984,7 @@ async function renderShare(deck: Deck) {
   const versionFont = "30px system-ui, sans-serif";
   const titleFont = "bold 54px system-ui, sans-serif";
   const codeMetrics = metricsOf(code || "A", codeFont);
-  const versionMetrics = metricsOf("版本 7.2.0", versionFont);
+  const versionMetrics = metricsOf("版本 7.3.0", versionFont);
   const titleMetrics = metricsOf("七圣召唤 · 牌组图", titleFont);
   const codeTop = 265 - codeMetrics.descent;
   const versionY = codeTop - codeMetrics.ascent - 11 - versionMetrics.descent;
@@ -1009,7 +1024,7 @@ async function renderShare(deck: Deck) {
   ctx.fillText("七圣召唤 · 牌组图", M, titleY);
   ctx.font = versionFont;
   ctx.fillStyle = "#7a6a50";
-  ctx.fillText("版本 7.2.0", M, versionY);
+  ctx.fillText("版本 7.3.0", M, versionY);
   // 牌组码单独一行（不写提示文字）
   ctx.font = codeFont;
   ctx.fillStyle = "#8a7658";
@@ -1088,7 +1103,7 @@ interface DetailGame {
   detailLog: unknown[];
 }
 
-let detailBundle: { code: string; games: DetailGame[] } | null = null;
+let detailBundle: { code: string; targetKey: string | null; games: DetailGame[] } | null = null;
 
 function framesOf(stateLog: string) {
   try {
@@ -1098,9 +1113,9 @@ function framesOf(stateLog: string) {
   }
 }
 
-async function buildDeckGames(code: string): Promise<DetailGame[]> {
+async function buildDeckGames(code: string, opponent: Deck | null): Promise<DetailGame[]> {
   const deck = DEFAULT_ASSETS_MANAGER.decode(code);
-  const target = lastTarget ?? deck;
+  const target = opponent ?? deck;
   const { Game, serializeGameStateLog, CURRENT_VERSION } = await import("@gi-tcg/core");
   const { default: getData } = await import("@gi-tcg/data");
   const { createAi } = await import("@gi-tcg/ai");
@@ -1167,11 +1182,15 @@ async function buildDeckGames(code: string): Promise<DetailGame[]> {
 }
 
 async function showDeckDetail(code: string) {
-  if (detailBundle?.code !== code) {
+  // 回放保留行动牌原始顺序；换对手后不能复用旧模拟。
+  const opponent = lastTarget;
+  const key = codeKey(code, "strict");
+  const targetKey = opponent ? deckKey(opponent.characters, opponent.cards, "strict") : key;
+  if (!key || !targetKey || detailBundle?.targetKey !== targetKey || codeKey(detailBundle.code, "strict") !== key) {
     toast("正在生成对局详情（3 局）…");
     await new Promise((resolve) => setTimeout(resolve, 30));
     try {
-      detailBundle = { code, games: await buildDeckGames(code) };
+      detailBundle = { code, targetKey, games: await buildDeckGames(code, opponent) };
       logOp(`已生成对局详情：${code.slice(0, 18)}…（3 局）`);
     } catch (error) {
       const message = `生成对局详情失败：${error instanceof Error ? error.message : String(error)}`;
@@ -1237,7 +1256,7 @@ function exportSingleGame(index: number) {
   }
   const bundle = {
     kind: "gi-tcg-game-log-bundle",
-    version: "7.2.0",
+    version: "7.3.0",
     deckCode: detailBundle.code,
     exportedAt: new Date().toISOString(),
     games: [
@@ -1366,7 +1385,7 @@ document.getElementById("tabs")!.addEventListener("click", (event) => {
 });
 
 // 返回记忆：从牌组详情按返回重新加载本页时，恢复上次的页与搜索结果
-{
+function restoreLabState() {
   try {
     const raw = sessionStorage.getItem("gi-tcg-lab-state-v1");
     const saved = raw ? JSON.parse(raw) : null;
@@ -1389,7 +1408,6 @@ document.getElementById("tabs")!.addEventListener("click", (event) => {
           sortEl.value = saved.sort;
         }
       }
-      render();
       showTab(saved.tab === "results" && (saved.results?.length ?? 0) > 0 ? "results" : "search");
     }
   } catch {
@@ -1432,7 +1450,6 @@ const RESULT_TABS: { key: "element" | "damage" | "chars"; label: string }[] = [
   { key: "chars", label: "角色" },
 ];
 let resultTab: "element" | "damage" | "chars" = "element";
-let resultSort: "default" | "rate" | "games" | "lib" = "default";
 
 const resultSortSelect = document.getElementById("resultSort") as HTMLSelectElement;
 resultSortSelect?.addEventListener("change", () => {
@@ -1484,9 +1501,6 @@ const renderResultSheet = () => {
   const picked = resultFilter[resultTab];
   const values = [...options[resultTab]].sort((a, b) => a.localeCompare(b, "zh-CN"));
   const labelOf = (value: string) => {
-    if (resultTab === "style") {
-      return STYLES[value as Style] ?? value;
-    }
     if (resultTab === "element") {
       return ELEMENTS[value] ?? value;
     }
@@ -1509,7 +1523,7 @@ const renderResultSheet = () => {
 
   resultTabsEl.querySelectorAll<HTMLElement>("button").forEach((btn) => {
     btn.addEventListener("click", () => {
-      resultTab = (btn.dataset.rtab ?? "style") as typeof resultTab;
+      resultTab = (btn.dataset.rtab ?? "element") as typeof resultTab;
       renderResultSheet();
     });
   });
@@ -1608,21 +1622,24 @@ resultChipsEl.addEventListener("click", (event) => {
   applyFilter();
 });
 resultSearchInput.addEventListener("input", () => {
-  resultFilter.keyword = resultSearchInput.value.trim().toLowerCase();
+  resultFilter.keyword = resultSearchInput.value.trim();
   applyFilter();
 });
 
 function applyFilter() {
   const visibleByStyle = new Map<string, number>();
+  const positionKey = resultFilter.keyword ? codeKey(resultFilter.keyword) : null;
+  const keyword = resultFilter.keyword.toLowerCase();
   for (const card of filteredResults.querySelectorAll<HTMLElement>(".card")) {
     const el = card;
     const elements = (el.dataset.elements ?? "").split(" ");
     const chars = (el.dataset.chars ?? "").split(" ");
     const style = el.dataset.style ?? "";
-    const keywordHit =
-      !resultFilter.keyword ||
-      (el.dataset.search ?? "").includes(resultFilter.keyword) ||
-      chars.some((id) => (LAB_META.characters[Number(id)]?.n ?? "").toLowerCase().includes(resultFilter.keyword));
+    const keywordHit = positionKey
+      ? el.dataset.positionKey === positionKey
+      : !keyword ||
+        (el.dataset.search ?? "").includes(keyword) ||
+        chars.some((id) => (LAB_META.characters[Number(id)]?.n ?? "").toLowerCase().includes(keyword));
     const visible =
       keywordHit &&
       (resultFilter.style.size === 0 || resultFilter.style.has(style)) &&
@@ -1787,6 +1804,9 @@ clearLogsButton.addEventListener("click", () => {
   logOp("已清空缓存日志");
 });
 
+// render 依赖 currentTab 和筛选器；必须先恢复会话，再写回当前视图。
+restoreLabState();
+render();
 renderCacheLogs();
 
 // 组牌器「生成牌组图」联动：带 deck 参数进入时直接生成牌组图

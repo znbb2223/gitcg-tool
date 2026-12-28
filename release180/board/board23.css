@@ -1,0 +1,11 @@
+@media (orientation:landscape){
+ body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view]{
+  &[data-history-open=yes] .board-overlay{opacity:0;visibility:hidden}
+  &[data-history-open=yes] .board-overlay *{pointer-events:none!important;visibility:hidden!important}
+  & .history-panel-bg{isolation:isolate;contain:layout paint;background:#303744!important}
+  & .history-backdrop{background:transparent!important}
+  & .card[data-card-area=myHand]>.object-cover+img{content:url('hand23.svg')!important;filter:none!important;position:relative;z-index:1;pointer-events:none}
+  & .card[data-card-area=myHand]>.card-animation{box-shadow:inset 0 0 0 .055rem #70543792,0 .05rem .17rem #42280d77}
+  & .card[data-card-area=myHand][data-playable]>.card-animation{box-shadow:inset 0 0 0 .07rem #ffedb4,0 0 .24rem .07rem #ffd766d9}
+ }
+}

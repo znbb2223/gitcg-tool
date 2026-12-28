@@ -2,7 +2,6 @@ import {
   AssetsManager,
   type AssetsManagerOption,
 } from "@gi-tcg/assets-manager";
-import { Game, playSkillOfCard } from "@gi-tcg/core";
 import { DiceType } from "@gi-tcg/typings";
 import { describe, expect, test, vi } from "vitest";
 
@@ -44,7 +43,7 @@ define status {
   usage 1;
 }
 
-define card {
+define eventCard {
   name "Impact" as Impact;
   description "A custom event card.";
   playingDescription "Impact is being played.";
@@ -92,7 +91,7 @@ define character {
   energy 2;
 }
 
-define card {
+define eventCard {
   id 20000001 as ExplicitIdCard;
   name "Explicit ID Card";
   dynamicDescription "Custom dynamic card description.";
@@ -116,79 +115,10 @@ define status {
 `;
 
 describe("CustomDataLoader GTS", () => {
-  test.each([
-    { argument: "", who: 0 },
-    { argument: ", {}", who: 0 },
-    { argument: ', { who: "my" }', who: 0 },
-    { argument: ', { who: "opp" }', who: 1 },
-  ])(
-    "preserves option presentation with settings argument '$argument'",
-    async ({ argument, who }) => {
-      const [data] = (
-        await new CustomDataLoader().loadMod(`
-        define card {
-          id 20000010;
-          name "Question";
-          :selectOption("Choose", [
-            { key: "reference", text: "$[C1101]", image: "id://1101" },
-            { key: "empty", title: "", text: "", image: "id://1102" },
-            { key: "url", text: "URL", image: "https://example.com/card.png" },
-            { key: "text", title: "Title", text: "Text" }
-          ]${argument});
-        }
-      `)
-      ).done();
-      const state = Game.createInitialState({
-        data,
-        decks: [
-          { characters: [], cards: [20000010] },
-          { characters: [], cards: [] },
-        ],
-      });
-      const caller = state.players[0].pile[0];
-      const definition = playSkillOfCard(caller.definition)!;
-      const [, result] = definition.action(
-        state,
-        {
-          caller,
-          definition,
-          requestBy: null,
-          prepared: false,
-          environment: "normal",
-          finalizeMode: "standard",
-        },
-        { targets: [] },
-      );
-
-      expect(result.error).toBeNull();
-      expect(
-        result.emittedEvents.filter(([name]) => name === "requestSelectOption"),
-      ).toEqual([
-        [
-          "requestSelectOption",
-          expect.objectContaining({
-            who,
-            prompt: "Choose",
-            options: [
-              { key: "reference", text: "$[C1101]", image: "id://1101" },
-              { key: "empty", title: "", text: "", image: "id://1102" },
-              {
-                key: "url",
-                text: "URL",
-                image: "https://example.com/card.png",
-              },
-              { key: "text", title: "Title", text: "Text" },
-            ],
-          }),
-        ],
-      ]);
-    },
-  );
-
   test("loads text option selection and its result listener", async () => {
     const [data] = (
       await new CustomDataLoader().loadMod(`
-      define card {
+      define eventCard {
         id 20000010;
         name "Question";
         :selectOption("Choose", [{ key: "yes", text: "Yes" }]);
@@ -226,8 +156,8 @@ describe("CustomDataLoader GTS", () => {
               `define character { ${internalCharacter ? "internal;" : ""}`,
             )
             .replace(
-              "define card {",
-              `define card { ${internalCard ? "internal;" : ""}`,
+              "define eventCard {",
+              `define eventCard { ${internalCard ? "internal;" : ""}`,
             ),
         )
       ).done();

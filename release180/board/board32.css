@@ -1,0 +1,9 @@
+body.game-active.replaying .standalone-board-shell .replay-toolbar{background:linear-gradient(180deg,#192537f5,#253040ed)!important;border-bottom:1px solid #b49964;color:#f3e5c8;box-shadow:0 2px 8px #14182144;gap:.48vw;padding: .48vh 1vw;box-sizing:border-box;max-height:10vh}
+body.game-active.replaying .replay-toolbar :is(button,select){background:#35455b!important;border:1px solid #938367!important;color:#f5e2b7!important;border-radius:1.1vh!important;font-size:3.4vh!important;min-width:4vw;min-height:6.4vh;line-height:1.1;touch-action:manipulation}
+body.game-active.replaying .replay-toolbar button:disabled{opacity:.4}
+body.game-active.replaying:has(.replay-toolbar:not([data-collapsed])) .board-controls{translate:0 10vh}
+body.game-active.replaying .replay-toolbar .replay-slider{flex:1;min-width:6vw;accent-color:#edcc8a;touch-action:none}
+body.game-active.replaying .replay-toolbar .title{font-size:3.6vh;color:#f0d9ac}
+body.game-active.replaying .gi-stage .gi-tcg-chessboard-new :is(.history-panel-bg,.history-detail){align-self:end!important;max-height:88%!important;box-sizing:border-box}
+body.game-active.replaying .gi-stage .gi-tcg-chessboard-new .history-detail{height:fit-content;align-self:center!important;margin-top:11vh;overflow:hidden;display:flex;flex-direction:column}
+body.game-active.replaying .gi-stage .gi-tcg-chessboard-new .history-detail>.history-scrollbar{min-height:0;max-height:80vh;overflow-y:auto}

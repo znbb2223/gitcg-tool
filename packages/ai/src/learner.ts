@@ -46,7 +46,7 @@ export interface DeckRecord {
 }
 
 /** 当前卡池/平衡性版本；换版本后经验库要分桶统计 */
-export const GAME_VERSION = "7.2.0";
+export const GAME_VERSION = "7.3.0";
 
 export interface VersionRecord {
   games: number;
@@ -115,6 +115,7 @@ export function recordGame(
   learning: LearningData,
   decks: readonly [Deck, Deck],
   winner: 0 | 1 | null,
+  gameVersion: string = GAME_VERSION,
 ): LearningData {
   decks.forEach((deck, who) => {
     const result = {
@@ -156,8 +157,8 @@ export function recordGame(
   }
   learning.games += 1;
   learning.updatedAt = Date.now();
-  learning.gameVersion = GAME_VERSION;
-  const versionRecord = (learning.versions ??= {})[GAME_VERSION] ?? {
+  learning.gameVersion = gameVersion;
+  const versionRecord = (learning.versions ??= {})[gameVersion] ?? {
     games: 0,
     wins: 0,
     draws: 0,
@@ -165,7 +166,7 @@ export function recordGame(
   versionRecord.games += 1;
   versionRecord.wins += winner === 0 ? 1 : 0;
   versionRecord.draws += winner === null ? 1 : 0;
-  learning.versions[GAME_VERSION] = versionRecord;
+  learning.versions[gameVersion] = versionRecord;
   return learning;
 }
 

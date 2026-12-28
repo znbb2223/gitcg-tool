@@ -92,7 +92,7 @@ define skill {
 /**
  * @id 1512
  * @name 蓝砚
- * @hp 10
+ * @hp 11
  * @energy 2
  * @description
  * 巧燕衔枝，欣悦盈门。
@@ -101,7 +101,7 @@ define character {
   id 1512 as LanYan;
   since "v5.8.0";
   tags anemo, catalyst, liyue;
-  health 10;
+  health 11;
   energy 2;
   skills BlackPheasantStridesOnWater, SwallowwispPinionDance, LustrousMoonrise;
 };
@@ -116,19 +116,18 @@ define character {
  * 装备有此牌的蓝砚在场，我方角色进行普通攻击时：获得1层凤缕护盾。（每回合1次）
  * （牌组中包含蓝砚，才能加入牌组）
  */
-define card {
+define equipment {
   id 215121 as DanceVestmentsBillowLikeRainbowJade;
   since "v5.8.0";
   cost DiceType.Anemo, 3;
-  talent LanYan {
-    on staged {
-      :useSkill(SwallowwispPinionDance);
-    };
-    on useSkill {
-      when :( :e.isSkillType("normal") );
-      listenTo samePlayer;
-      usage perRound, 1;
-      :combatStatus(SwallowwispShield);
-    };
+  talent LanYan;
+  on staged {
+    :useSkill(SwallowwispPinionDance);
+  };
+  on useSkill {
+    when :( :e.isSkillType("normal") );
+    listenTo samePlayer;
+    usage perRound, 1;
+    :combatStatus(SwallowwispShield);
   };
 };

@@ -44,6 +44,7 @@ import type {
   StatusInfo,
 } from "./Chessboard";
 import { Damage, DAMAGE_COLOR } from "./Damage";
+import { uiAssetBase } from "../asset";
 import { cssPropertyOfTransform } from "../ui_state";
 import { StatusGroup } from "./StatusGroup";
 import { ActionStepEntityUi } from "../action";
@@ -479,7 +480,8 @@ export function CharacterArea(props: CharacterAreaProps) {
       </Show>
       {/* Card Area */}
       <div
-        class="grid-area-[2/1] relative preserve-3d grid rounded-md transition-shadow children:grid-area-[1/1] clickable-outline"
+        class="character-face grid-area-[2/1] relative preserve-3d grid rounded-md transition-shadow children:grid-area-[1/1] clickable-outline"
+        data-opponent={props.opp ? "yes" : "no"}
         data-clickable={
           props.clickStep && props.clickStep.ui >= ActionStepEntityUi.Outlined
         }
@@ -566,12 +568,12 @@ export function CharacterArea(props: CharacterAreaProps) {
         </Show>
         <Image
           imageId={data().definitionId}
-          class="h-full w-full p-1% text-3 data-[defeated]:brightness-50"
+          class="character-art h-full w-full p-1% text-3 data-[defeated]:brightness-50"
           fallback="card"
           data-defeated={defeated()}
         />
         <CardFrameNormal
-          class="pointer-events-none data-[defeated]:brightness-50"
+          class="character-rim pointer-events-none data-[defeated]:brightness-50"
           data-defeated={defeated()}
         />
         <CardbackNormal class="rotate-y-180 translate-z--0.1px" />
@@ -587,8 +589,9 @@ export function CharacterArea(props: CharacterAreaProps) {
             <SelectingConfirmIcon class="w-18 h-18 z-2 place-self-center" />
           </Match>
           <Match when={props.selecting}>
-            {/* with animate no render */}
-            <SelectingIcon noRender class="w-21 h-21 z-2 place-self-center" />
+            <div class="character-target w-21 h-21 z-2 place-self-center pointer-events-none">
+              <SelectingIcon noRender class="w-full h-full" />
+            </div>
           </Match>
           <Match when={props.preview?.active}>
             <SwitchActiveHistoryIcon class="w-18 h-18 z-2 place-self-center" />
@@ -627,7 +630,7 @@ function Aura(props: AuraProps) {
           <div class="flex flex-nowrap items-center bg-black/60 rounded-full shrink-0">
             <For each={reaction}>
               {(e) => (
-                <Image imageId={e} class="h-5.5 w-5.5" fallback="state" />
+                <Image imageId={e} data-aura={DAMAGE_COLOR[e]} class="h-5.5 w-5.5" fallback="state" />
               )}
             </For>
           </div>
@@ -637,7 +640,7 @@ function Aura(props: AuraProps) {
         {(aura) => (
           // aura is 0 when no element, should not render
           <Show when={aura}>
-            <Image imageId={aura} class="h-5.5 w-5.5" fallback="state" />
+            <Image imageId={aura} data-aura={DAMAGE_COLOR[aura]} class="h-5.5 w-5.5" fallback="state" />
           </Show>
         )}
       </For>
@@ -674,7 +677,7 @@ function EnergyCellBar(props: EnergyCellBarProps) {
   );
   return (
     <div
-      class="grid grid-cols-1 grid-rows-[repeat(var(--total),minmax(0,1fr))]"
+      class="energy-cells grid grid-cols-1 grid-rows-[repeat(var(--total),minmax(0,1fr))]"
       style={{ "--total": props.total }}
     >
       <For each={currentStates()}>
@@ -764,7 +767,7 @@ interface HealthProps {
 
 function Health(props: HealthProps) {
   return (
-    <div class="absolute z-1 left-1.25 top--2 h-10 w-10 -translate-x-50% grid children:grid-area-[1/1]">
+    <div class="character-hp absolute z-1 left-1.25 top--2 h-10 w-10 -translate-x-50% grid children:grid-area-[1/1]">
       <Show
         when={props.bondOfLife}
         fallback={<HealthIcon class="w-full h-full" />}
@@ -779,7 +782,7 @@ function Health(props: HealthProps) {
       </Show>
       <StrokedText
         text={String(props.value)}
-        class="mt-2.25 text-white font-bold text-4.5 text-center"
+        class="hp-value mt-2.25 text-white font-bold text-4.5 text-center"
         strokeWidth={2}
         strokeColor="#000000B0"
       />
@@ -805,7 +808,7 @@ function CharacterTagMasks(props: CharacterTagMasksProps) {
         <Show when={props.tags & Number(flag())}>
           <img
             class="m--3 w-27 h-42 max-w-27 max-h-42"
-            src={`https://ui-assets.piovium.org/${TAG_MASK_MAP[Number(flag())]}.webp`}
+            src={`${uiAssetBase()}${TAG_MASK_MAP[Number(flag())]}.webp`}
             draggable="false"
           />
         </Show>

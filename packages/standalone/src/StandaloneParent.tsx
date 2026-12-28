@@ -37,7 +37,6 @@ import {
   mountLayoutDebug,
   place,
   stageRect,
-  virtualBoardSize,
 } from "./board-layout";
 import "@gi-tcg/web-ui-core/style.css";
 import { Show, createSignal, onCleanup, onSettled, For } from "solid-js";
@@ -56,7 +55,7 @@ import {
 } from "@gi-tcg/ai";
 import { loadLearning, saveLearning } from "./learning-storage";
 import { sortCardsForShare } from "./deck-order";
-import { loadAiSettings } from "./ai-settings-store";
+import { deckKey, storedKey } from "./deck-identity";
 import { loadAiFlags } from "./ai-flags";
 import { writeCacheLog } from "./native";
 import { SearchClient, searchParallel } from "./search-client";
@@ -102,7 +101,7 @@ export interface StandaloneParentProps {
   playMode?: LocalPlayMode;
   /** AI 每步思考时间（毫秒） */
   aiDelayMs?: number;
-  /** 人机对战时让 AI 现场自组牌组，而不是用先手牌组输入框 */
+  /** 人机对战时让 AI 现场自组牌组 */
   aiBuildsDeck?: boolean;
   /** 是否开启搜索（"深想"） */
   aiThinking?: boolean;
@@ -182,9 +181,14 @@ export function StandaloneParent(props: StandaloneParentProps) {
   };
 
   const restartGame = async () => {
+    recordCacheLog();
+    cacheRecorded = false;
     game?.terminate();
     game = null;
     setStateLog([]);
+    setDetailRanges([]);
+    setFrameHistory([]);
+    setFrameMutations([]);
     setViewingLogIndex(-1);
     setFromImport(false);
     setAiWinRate(null);
@@ -192,9 +196,6 @@ export function StandaloneParent(props: StandaloneParentProps) {
   };
   const [aiWinRate, setAiWinRate] = createSignal<number | null>(null);
   let lastDecks: [Deck, Deck] | null = null;
-  const [decksForAvatar, setDecksForAvatar] = createSignal<[Deck, Deck] | null>(
-    null,
-  );
   const UI_BASE = () =>
     (globalThis as { __UI_ASSET_BASE__?: string }).__UI_ASSET_BASE__ ??
     "https://ui-assets.piovium.org/";
@@ -539,6 +540,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
   };
 
   let game: Game | null = null;
+  let disposed = false;
   const pause = async (
     state: GameState,
     mutations: unknown,
@@ -566,7 +568,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
   };
 
   const onGameError = (e: unknown, from?: Game) => {
-    if (!from || from === game) {
+    if (!disposed && (!from || from === game)) {
       const merged = mergeErrorCause(e);
       console.error(merged);
       alert(
@@ -592,9 +594,6 @@ export function StandaloneParent(props: StandaloneParentProps) {
     }
     return pref;
   };
-  // 模拟器使用自己的那份 AI 设置（与实验室、牌组库训练互不干扰）
-  const readAiSettings = () => loadAiSettings("sim");
-
   /**
    * 本地对局经验 → 单卡先验：胜率高于 50% 的牌轻微加权，低于的轻微减权。
    * 幅度限制在 ±0.25，避免几局样本把评分带偏。
@@ -616,19 +615,18 @@ export function StandaloneParent(props: StandaloneParentProps) {
     }
     return priors.size > 0 ? priors : undefined;
   };
+  const aiFlags = loadAiFlags();
   const createAiFor = (who: 0 | 1, game: Game, deck: Deck) => {
-    const saved = readAiSettings();
-    const aiFlags = loadAiFlags();
-    const style = saved?.style === "random" ? "random" : (saved?.style ?? styleFor(deck));
+    const style = styleFor(deck);
     const dmcModel = aiFlags.dmc?.enabled ? aiFlags.dmc.model : null;
     return createAi({
       who,
       style,
-      blunderRate: saved?.blunderRate ?? props.aiBlunderRate ?? 0,
-      weights: (saved.weights ?? props.aiWeights) as never,
+      blunderRate: props.aiBlunderRate ?? 0,
+      weights: props.aiWeights as never,
       cardPriors: cardPriorsFromLearning(),
       // 开搜索时，思考时间已经由搜索预算承担，不再叠加人为延时
-      delayMs: saved?.delayMs ?? (props.aiThinking ? 0 : (props.aiDelayMs ?? 700)),
+      delayMs: props.aiThinking ? 0 : (props.aiDelayMs ?? 700),
       name: who === CHILD_WHO ? "AI·先手" : "AI·后手",
       // 让评分能分辨"只能打破的盾"和"会自己到期的盾"
       data: getData(props.version),
@@ -651,7 +649,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
             const outcome = await searchParallel({
               version: props.version,
               who,
-              budgetMs: aiFlags.search.budgetMs || (props.aiThinkBudgetMs ?? 8000),
+              budgetMs: props.aiThinkBudgetMs ?? aiFlags.search.budgetMs,
               valueMode: "v2",
               nnEnabled: aiFlags.valueNet.enabled,
               tableEnabled: aiFlags.valueTable.enabled,
@@ -749,6 +747,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
         let legal: Deck | null = null;
         for (let attempt = 0; attempt < 5 && !legal; attempt++) {
           legal = await ensureLegalAiDeck(buildOnce(), deckData);
+          libraryPick = null;
         }
         deck0 = legal ?? DEFAULT_ASSETS_MANAGER.decode(props.deck0);
         // 出码前统一成规范顺序（天赋→装备→支援→事件→料理），和游戏内导出一致
@@ -764,22 +763,13 @@ export function StandaloneParent(props: StandaloneParentProps) {
         // 现场自组的牌组同步进牌组库（来源：自添加）；同一套只留一份
         try {
           const KEY = "gi-tcg-user-decks-v1";
-          const stored: Array<{ chars: number[]; cards: number[] }> = JSON.parse(
+          const stored: Array<{ chars: number[]; cards: number[]; code: string }> = JSON.parse(
             localStorage.getItem(KEY) ?? "[]",
           );
-          const fp = `${[...deck0.characters].sort((a, b) => a - b).join(",")}|${[...deck0.cards]
-            .sort((a, b) => a - b)
-            .join(",")}`;
-          const exists = Array.isArray(stored)
-            ? stored.some(
-                (item) =>
-                  `${[...item.chars].sort((a, b) => a - b).join(",")}|${[...item.cards]
-                    .sort((a, b) => a - b)
-                    .join(",")}` === fp,
-              )
-            : false;
-          if (!exists) {
-            const list = Array.isArray(stored) ? stored : [];
+          const fp = deckKey(deck0.characters, deck0.cards, "composition");
+          const exists = Array.isArray(stored) && stored.some((item) => storedKey(item) === fp);
+          if (fp && Array.isArray(stored) && !exists && stored.length < 200) {
+            const list = stored;
             list.unshift({
               id: `ai-built-${Date.now().toString(36)}`,
               code: DEFAULT_ASSETS_MANAGER.encode(deck0),
@@ -813,7 +803,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
               counters: [],
               counteredBy: [],
             } as never);
-            localStorage.setItem(KEY, JSON.stringify(list.slice(0, 200)));
+            localStorage.setItem(KEY, JSON.stringify(list));
           }
         } catch {
           // 存储不可用时不影响开局
@@ -821,7 +811,6 @@ export function StandaloneParent(props: StandaloneParentProps) {
       }
       const deck1 = DEFAULT_ASSETS_MANAGER.decode(props.deck1);
       lastDecks = [deck0, deck1];
-      setDecksForAvatar([deck0, deck1]);
       setTravelerAvatar(Math.random() < 0.5 ? "lumine" : "aether");
       state = Game.createInitialState({
         decks: [deck0, deck1],
@@ -835,7 +824,11 @@ export function StandaloneParent(props: StandaloneParentProps) {
     }
     await setAsyncContext(true);
     const game = new Game(state);
-    (window as any).theGame = game;
+    if (disposed) {
+      game.terminate();
+      throw new Error("已退出对局");
+    }
+    Object.assign(window, { theGame: game });
     game.onPause = pause;
     game.players[PARENT_WHO].io = uiIo;
     if (playMode() === "pvp") {
@@ -915,10 +908,13 @@ export function StandaloneParent(props: StandaloneParentProps) {
       initialGame
         .start()
         .then((winner) => {
+          if (disposed || initialGame !== game) {
+            return winner;
+          }
           if (playMode() !== "pvp" && lastDecks) {
             // 人机/机机对局结果也记进长期对局日志
             const learning = loadLearning() ?? createLearning();
-            recordGame(learning, lastDecks, winner);
+            recordGame(learning, lastDecks, winner, props.version.slice(1));
             saveLearning(learning);
           }
           if (playMode() === "aiai") {
@@ -959,15 +955,14 @@ export function StandaloneParent(props: StandaloneParentProps) {
     // 带快照进来时 lastDecks 还是空的，AI 会拿到空牌组；按场上信息补一份
     if (!lastDecks) {
       const build = (player: (typeof latestState.state.players)[number]): Deck => ({
-        characters: player.characters.map((character) => character.id),
+        characters: player.characters.map((character) => character.definition.id),
         cards: [...player.hands, ...player.pile].map((card) => card.definition.id),
       });
       const rebuilt: [Deck, Deck] = [
-        build(latestState.state.players[PARENT_WHO]),
         build(latestState.state.players[CHILD_WHO]),
+        build(latestState.state.players[PARENT_WHO]),
       ];
       lastDecks = rebuilt;
-      setDecksForAvatar(rebuilt);
     }
     const newGame = await createGame(latestState.state);
     game = newGame;
@@ -1039,13 +1034,14 @@ export function StandaloneParent(props: StandaloneParentProps) {
           `sim-${playMode()}-${Date.now()}.json`,
           JSON.stringify({
             kind: "gi-tcg-game-log-bundle",
-            version: "7.2.0",
+            version: props.version.slice(1),
             deckCode: "",
             mode: playMode(),
             games: [
               {
                 index: 1,
-                winner: null,
+                winner: logs[logs.length - 1].state.winner,
+                finished: logs[logs.length - 1].state.phase === "gameEnd",
                 rounds: logs[logs.length - 1].state.roundNumber,
                 stateLog: JSON.stringify({
                   ...serializeGameStateLog(logs),
@@ -1071,10 +1067,16 @@ export function StandaloneParent(props: StandaloneParentProps) {
   // 页面每次离开时都尝试写缓存（bfcache / 卸载 / 关闭都能触发）
   window.addEventListener("pagehide", recordCacheLog);
   onCleanup(() => {
+    disposed = true;
+    recordCacheLog();
+    game?.terminate();
+    const host = window as Window & { theGame?: Game };
+    if (host.theGame === game) {
+      delete host.theGame;
+    }
     searchClient?.terminate();
     window.clearInterval(autoTimer);
     document.body.classList.remove("replaying");
-    recordCacheLog();
     window.removeEventListener("pagehide", recordCacheLog);
   });
 
@@ -1101,6 +1103,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
       const twentyToNine =
         Math.abs(window.innerWidth / window.innerHeight - 20 / 9) < 0.03;
       document.body.dataset.gameLayout = mode;
+      document.body.dataset.mobileClassic = twentyToNine ? "yes" : "no";
       setLayoutMode(mode);
       // 宽屏棋盘：锚点模式或 20:9 专用回滚（与配置页开局一致的新背景 + 全幅盒子）
       (window as { __WIDE_BOARD__?: boolean }).__WIDE_BOARD__ =
@@ -1178,6 +1181,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
       window.removeEventListener("resize", syncLayout);
       window.removeEventListener("orientationchange", syncLayout);
       document.body.classList.remove("game-active");
+      delete document.body.dataset.mobileClassic;
       window.removeEventListener("beforeunload", closePopup);
       window.removeEventListener("message", childGiveUpHandler);
     };

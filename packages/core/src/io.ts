@@ -56,6 +56,7 @@ import type {
   CharacterState,
   EntityState,
   EntityTag,
+  GameConfig,
   GameState,
   PhaseType,
   PlayerState,
@@ -251,14 +252,16 @@ function exposeEntityType(type: EntityType): PbEntityType {
 }
 
 export function exposeMutation(
-  who: 0 | 1,
+  { publicDice }: GameConfig,
   m: Mutation,
+  who: 0 | 1 = 0,
 ): ExposedMutation | null {
   switch (m.type) {
     case "stepRandom":
     case "stepId":
     case "mutateExtensionState":
     case "clearRemovedEntities":
+    case "markEntryStatus":
     case "pushRoundSkillLog":
     case "removeRoundSkillLog":
     case "clearRoundLogs":
@@ -389,7 +392,8 @@ export function exposeMutation(
           equipmentReplaced: PbRemoveEntityReason.EQUIPMENT_REPLACED,
           overflow: PbRemoveEntityReason.OVERFLOW,
           parentMoved: PbRemoveEntityReason.PARENT_MOVED,
-          costAttachmentNeutralized: PbRemoveEntityReason.COST_ATTACHMENT_NEUTRALIZED,
+          costAttachmentNeutralized:
+            PbRemoveEntityReason.COST_ATTACHMENT_NEUTRALIZED,
           selectedCardNotPlayed: PbRemoveEntityReason.SELECTED_CARD_NOT_PLAYED,
           unspecified: PbRemoveEntityReason.UNSPECIFIED,
         };
@@ -443,7 +447,7 @@ export function exposeMutation(
     }
     case "resetDice": {
       const dice =
-        m.who === who
+        publicDice || m.who === who
           ? ([...m.value] as PbDiceType[])
           : Array.from(m.value, () => PbDiceType.UNSPECIFIED);
       const reason =
@@ -666,7 +670,7 @@ export function exposeState(who: 0 | 1, state: GameState): PbGameState {
     player: state.players.map<PbPlayerState>((p, i) => {
       const skills = initiativeSkillsOfPlayer(p).map(({ skill }) => skill);
       const dice =
-        i === who
+        state.config.publicDice || i === who
           ? ([...p.dice] as PbDiceType[])
           : p.dice.map(() => PbDiceType.UNSPECIFIED);
       return {

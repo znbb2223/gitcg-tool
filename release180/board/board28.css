@@ -1,0 +1,7 @@
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-exchange=busy]{
+ & .board-overlay,& .action-hint,& .card-panel{display:none!important}
+ & .card{pointer-events:none!important}
+ & .card[data-card-area=animating]{transition:none!important}
+ & .card[data-card-area=animating]>.card-back{content:url(navy20.webp)!important}
+ & .card[data-card-area=animating]>.object-cover+img{content:url(rim20.svg)!important}
+}

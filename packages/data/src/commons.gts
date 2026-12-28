@@ -13,7 +13,13 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import { DamageType, DiceType, $, customEvent, type DetailedEventArgOf } from "@gi-tcg/core/data";
+import {
+  DamageType,
+  DiceType,
+  $,
+  customEvent,
+  type DetailedEventArgOf,
+} from "@gi-tcg/core/data";
 
 /**
  * @id 100
@@ -114,8 +120,13 @@ define combatStatus {
   };
 };
 
-export const BondOfLifeOnEndPhase = customEvent("common/bondOfLife/endPhase");
-export const BondOfLifeOnDamaged = customEvent<DetailedEventArgOf<"damaged">>("common/bondOfLife/damaged");
+export const BondOfLifeOnEndPhase = customEvent("common/bondOfLife/endPhase", {
+  inline: true,
+});
+export const BondOfLifeOnDamaged = customEvent<DetailedEventArgOf<"damaged">>(
+  "common/bondOfLife/damaged",
+  { inline: true },
+);
 
 /**
  * @id 122
@@ -139,7 +150,7 @@ define status {
   };
   on endPhase {
     :handleCustomEventInline(BondOfLifeOnEndPhase);
-  }
+  };
   on damaged {
     :handleCustomEventInline(BondOfLifeOnDamaged, :rawEventArg);
   };
@@ -309,7 +320,7 @@ define status {
  * @description
  * 召唤月笼协奏。若我方场上已有月笼协奏，则使其效果量+1。
  */
-define card {
+define eventCard {
   id 211 as LunarSymphony;
   cost DiceType.Geo, 2;
   const moondrift = :query($.my.summon.def(Moondrift));
@@ -339,7 +350,7 @@ define summon {
   on gainEffect {
     when :( :e.entity.id === :self.id );
     if (:variables.effect >= 3) {
-      :damage(DamageType.Geo, 3);
+      :damage(DamageType.Geo, 3, $.macros.oppActivePrioritized);
       :variables.effect = 1;
     }
   };
@@ -421,6 +432,22 @@ define combatStatus {
 };
 
 /**
+ * @id 218
+ * @name 召唤物伤害增加
+ * @description
+ * 我方召唤物下一次造成的伤害+1。（可叠加，无上限）
+ */
+define combatStatus {
+  id 218 as SummonDMGBonus;
+  since "v7.3.0";
+  on increaseDamage {
+    when :( :e.source.definition.type === "summon" );
+    usage 1 { append; };
+    :e.increaseDamage(1);
+  };
+};
+
+/**
  * @id 201
  * @name 费用增加
  * @description
@@ -484,7 +511,7 @@ define attachment {
  */
 define summon {
   id 205 as Thundercloud;
-  variable damageValue, 2, { forceOverwrite; };
+  variable damageValue, 2 { forceOverwrite; };
   hint DamageType.Electro, ((st, self) => self.variables.damageValue);
   on endPhase {
     usage 1 { append; };

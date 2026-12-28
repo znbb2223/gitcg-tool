@@ -31,6 +31,7 @@ import type {
   Deck,
   EntityTag,
   EntityType,
+  PbDiceRequirementType,
 } from "@gi-tcg/core";
 import { DiceType } from "@gi-tcg/typings";
 import { getDeckData, type DeckData } from "./deck_data";
@@ -43,7 +44,7 @@ import {
 } from "./constants";
 import { limitFunction } from "p-limit";
 import { type Category } from "./data_types";
-import { staticDecode, staticEncode } from "./sharing";
+import { type DecodeOptions, staticDecode, staticEncode } from "./sharing";
 
 export type AnyData =
   CharacterRawData | EntityRawData | KeywordRawData | SkillRawData;
@@ -230,7 +231,7 @@ export class AssetsManager {
       support: "GCG_CARD_ASSIST",
       eventCard: "GCG_CARD_EVENT",
     };
-    const COST_TYPE_MAP: Record<DiceType, string> = {
+    const COST_TYPE_MAP: Partial<Record<PbDiceRequirementType, string>> = {
       [DiceType.Void]: "GCG_COST_DICE_VOID",
       [DiceType.Cryo]: "GCG_COST_DICE_CRYO",
       [DiceType.Hydro]: "GCG_COST_DICE_HYDRO",
@@ -246,10 +247,12 @@ export class AssetsManager {
     const genCost = (cost: CustomPlayCost[], isLegend: boolean): PlayCost[] => {
       const result: PlayCost[] = [];
       for (const { type, count } of cost) {
-        result.push({
-          type: COST_TYPE_MAP[type],
-          count,
-        });
+        if (type in COST_TYPE_MAP) {
+          result.push({
+            type: COST_TYPE_MAP[type]!,
+            count,
+          });
+        }
       }
       if (isLegend) {
         result.push({
@@ -663,8 +666,8 @@ export class AssetsManager {
     }
     throw new Error(`Unsupported`);
   }
-  decode(code: string) {
-    return staticDecode(code);
+  decode(code: string, options?: DecodeOptions) {
+    return staticDecode(code, options);
   }
 }
 

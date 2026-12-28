@@ -108,7 +108,7 @@ define skill {
 /**
  * @id 1215
  * @name 塔利雅
- * @hp 10
+ * @hp 12
  * @energy 2
  * @description
  * 悠悠圣歌，酿风成诗。
@@ -117,7 +117,7 @@ define character {
   id 1215 as Dahlia;
   since "v6.5.0";
   tags hydro, sword, mondstadt;
-  health 10;
+  health 12;
   energy 2;
   skills FavoniusBladeworkRitual, ImmersiveOrdinance, RadiantPsalter;
 };
@@ -132,23 +132,22 @@ define character {
  * 装备有此卡牌的塔利雅在场时，我方角色被击倒时：如果我方场上存在西风之眷，则消耗所有西风之眷，使该角色免于被击倒，并治疗该角色到2点生命值。
  * （牌组中包含塔利雅，才能加入牌组）
  */
-define card {
+define equipment {
   id 212151 as YouShallGoOutWithJoy;
   since "v6.5.0";
   cost DiceType.Hydro, 3;
   cost DiceType.Energy, 2;
-  talent Dahlia {
-    on staged {
-      :useSkill(RadiantPsalter);
-    };
-    on beforeDefeated {
-      when :( :query($.my.combatStatus.def(FavonianFavor)) );
-      listenTo samePlayer;
-      const favor = :query($.my.combatStatus.def(FavonianFavor));
-      if (favor) {
-        :dispose(favor);
-      }
-      :immune(2);
-    };
+  talent Dahlia;
+  on staged {
+    :useSkill(RadiantPsalter);
+  };
+  on beforeDefeated {
+    when :( :query($.my.combatStatus.def(FavonianFavor)) );
+    listenTo samePlayer;
+    const favor = :query($.my.combatStatus.def(FavonianFavor));
+    if (favor) {
+      :dispose(favor);
+    }
+    :immune(2);
   };
 };

@@ -146,7 +146,7 @@ export function DeclareEndMarker(props: DeclareEndMarkerProps) {
         timingMine={props.timingMine}
       />
       <button
-        class={`grid-area-[1/1] self-center
+        class={`round-action grid-area-[1/1] self-center
           hidden data-[clickable]:block pointer-events-auto
           h-9 w-9 rounded-full b-2.5
           b-#f3ca58 bg-#ebb145
@@ -154,22 +154,24 @@ export function DeclareEndMarker(props: DeclareEndMarkerProps) {
           active:b-#ef9b32 active:bg-#ba6c10`}
         onClick={onClick}
         data-clickable={props.markerClickable}
+        aria-label={t("ui.buttonDeclareEnd")}
+        aria-expanded={props.showButton ? "true" : "false"}
       />
       <div
-        class="grid-area-[1/1] self-center text-3 font-bold line-height-none text-white/60 data-[button]:text-black/60"
+        class="round-number grid-area-[1/1] self-center text-3 font-bold line-height-none text-white/60 data-[button]:text-black/60"
         data-button={props.markerClickable}
       >
         T{props.roundNumber}
       </div>
       <Button
-        class="hidden data-[shown]:grid pointer-events-auto grid-area-[1/2] self-center"
+        class="round-confirm hidden data-[shown]:grid pointer-events-auto grid-area-[1/2] self-center"
         data-shown={props.showButton}
         onClick={onClick}
       >
-        {t("ui.buttonDeclareEnd")}
+        {t("ui.buttonDeclareEnd") === "宣布结束" ? "回合结束" : t("ui.buttonDeclareEnd")}
       </Button>
       <div
-        class={`grid-area-[1/2] self-start hidden data-[shown]:block
+        class={`round-first grid-area-[1/2] self-start hidden data-[shown]:block
           bg-#71553f rounded-2 px-3 py-0.5 b-#816246 b-2
           text-white/80 text-2.5 font-bold select-none`}
         data-shown={props.showButton && props.willGetFirst}

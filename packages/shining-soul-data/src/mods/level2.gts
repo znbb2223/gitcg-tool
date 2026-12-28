@@ -35,45 +35,44 @@ const DesertWatchTakeTheInitiative = 301105 as StatusHandle;
  * @description
  * 我方切换角色后：本回合中，我方下次执行「切换角色」行动视为「快速行动」而非「战斗行动」，并且少花费1个元素骰。（每回合1次）
  */
-define card {
+define support {
   id 323003;
   cost DiceType.Aligned, 2;
-  support item {
-    // 本回合是否切换角色
-    variable switched, 0;
-    // 是否触发减骰**或**快速效果
-    variable triggered, 0 { visible false; };
-    on switchActive {
-      :variables.switched = 1;
-    }
-    on roundEnd {
-      :variables.switched = 0;
+  tags item;
+  // 本回合是否切换角色
+  variable switched, 0;
+  // 是否触发减骰**或**快速效果
+  variable triggered, 0 { visible false; };
+  on switchActive {
+    :variables.switched = 1;
+  }
+  on roundEnd {
+    :variables.switched = 0;
+  };
+  on deductOmniDiceSwitch {
+    when :( :variables.switched );
+    usage perRound, 1 {
+      name usagePerRound1;
+      autoDecrease false;
     };
-    on deductOmniDiceSwitch {
-      when :( :variables.switched );
-      usage perRound, 1 {
-        name usagePerRound1;
-        autoDecrease false;
-      };
-      :e.deductOmniCost(1);
-      :variables.triggered = 1;
+    :e.deductOmniCost(1);
+    :variables.triggered = 1;
+  };
+  on beforeFastSwitch {
+    when :( :variables.switched );
+    usage perRound, 1 {
+      name usagePerRound1;
+      autoDecrease false;
     };
-    on beforeFastSwitch {
-      when :( :variables.switched );
-      usage perRound, 1 {
-        name usagePerRound1;
-        autoDecrease false;
-      };
-      :e.setFastAction();
-      :variables.triggered = 1;
+    :e.setFastAction();
+    :variables.triggered = 1;
+  };
+  on switchActive {
+    when :( :variables.triggered );
+    usage perRound, 1 {
+      name usagePerRound1;
     };
-    on switchActive {
-      when :( :variables.triggered );
-      usage perRound, 1 {
-        name usagePerRound1;
-      };
-      :variables.triggered = 0;
-    };
+    :variables.triggered = 0;
   };
 };
 
@@ -87,7 +86,7 @@ define card {
  */
 define combatStatus {
   id 301102;
-  description "我方角色造成的伤害+1（仅在我方存在终末嗟叹之诗时生效）。持续回合：2";
+  description "<color=#FFFFFFFF>我方角色造成的伤害+1</color>（仅在我方存在$[C311205]时生效）。<color=#FFFFFFFF>$[K4]：2</color>";
   duration 2;
   on increaseSkillDamage {
     when :( :query($.my.equipped.def(ElegyForTheEnd)) );
@@ -105,23 +104,22 @@ define combatStatus {
  * 角色使用「元素战技」或受到伤害后：本回合内，角色下次造成的伤害额外+1。（每回合2次）
  * （「双手剑」角色才能装备。角色最多装备1件「武器」）
  */
-define card {
+define equipment {
   id 311306;
-  description "角色造成的伤害+1。角色使用元素战技或受到伤害后：本回合内，角色下次造成的伤害额外+1。（共用每回合2次）";
+  description "<color=#FFFFFFFF>角色造成的伤害+1</color>。<color=#FFFFFFFF>角色使用元素战技或受到伤害后：</color>本回合内，角色下次造成的伤害额外+1。（共用每回合2次）";
   cost DiceType.Aligned, 3;
-  weapon claymore {
-    on increaseSkillDamage {
-      :e.increaseDamage(1);
-    };
-    on useSkill {
-      when :( :e.isSkillType("elemental") );
-      usage perRound, 2 { name usagePerRound1; };
-      :characterStatus(DesertWatchTakeTheInitiative, :self.master);
-    };
-    on damaged {
-      usage perRound, 2 { name usagePerRound1; };
-      :characterStatus(DesertWatchTakeTheInitiative, :self.master);
-    };
+  weapon claymore;
+  on increaseSkillDamage {
+    :e.increaseDamage(1);
+  };
+  on useSkill {
+    when :( :e.isSkillType("elemental") );
+    usage perRound, 2 { name usagePerRound1; };
+    :characterStatus(DesertWatchTakeTheInitiative, :self.master);
+  };
+  on damaged {
+    usage perRound, 2 { name usagePerRound1; };
+    :characterStatus(DesertWatchTakeTheInitiative, :self.master);
   };
 };
 
@@ -136,7 +134,7 @@ define card {
 define combatStatus {
   name "叛逆的守护" as BellShield0;
   image "name://UI_Gcg_Buff_Common_Shield";
-  description "为我方出战角色提供护盾。（可叠加，最多叠加到2点）\n生成此出战状态的「钟剑」移除时：弃置自身。";
+  description "为我方出战角色提供$[K6]。（可叠加，最多叠加到2点）\n<color=#FFFFFFFF>生成此出战状态的「$[C311305]」移除时：</color>弃置自身。";
   shield 1, 2;
   variable weaponId, 0;
   on entityDispose {
@@ -155,7 +153,7 @@ define combatStatus {
 define combatStatus {
   name "叛逆的守护" as BellShield1;
   image "name://UI_Gcg_Buff_Common_Shield";
-  description "为我方出战角色提供护盾。（可叠加，最多叠加到2点）\n生成此出战状态的「钟剑」移除时：弃置自身。";
+  description "为我方出战角色提供$[K6]。（可叠加，最多叠加到2点）\n<color=#FFFFFFFF>生成此出战状态的「$[C311305]」移除时：</color>弃置自身。";
   shield 1, 2;
   variable weaponId, 0;
   on entityDispose {
@@ -174,7 +172,7 @@ define combatStatus {
 define combatStatus {
   name "叛逆的守护" as BellShield2;
   image "name://UI_Gcg_Buff_Common_Shield";
-  description "为我方出战角色提供护盾。（可叠加，最多叠加到2点）\n生成此出战状态的「钟剑」移除时：弃置自身。";
+  description "为我方出战角色提供$[K6]。（可叠加，最多叠加到2点）\n<color=#FFFFFFFF>生成此出战状态的「$[C311305]」移除时：</color>弃置自身。";
   shield 1, 2;
   variable weaponId, 0;
   on entityDispose {
@@ -195,28 +193,27 @@ const BELL_SHIELDS = [BellShield0, BellShield1, BellShield2];
  * 角色使用技能后：生成1点绑定此武器的「护盾」，保护我方出战角色。（每回合1次，可叠加到2点）
  * （「双手剑」角色才能装备。角色最多装备1件「武器」）
  */
-define card {
+define equipment {
   id 311305;
-  description "角色造成的伤害+1。角色使用技能后：生成1点绑定此武器的出战护盾。（每回合1次，自身最多叠加到2点）不同钟剑的护盾分别记录，装备者倒下或武器移除时对应护盾消失。";
+  description "<color=#FFFFFFFF>角色造成的伤害+1</color>。<color=#FFFFFFFF>角色使用技能后：</color>生成1点绑定此武器的出战$[K6]。（每回合1次，自身最多叠加到2点）不同$[C311305]的$[K6]分别记录，装备者倒下或武器移除时对应$[K6]消失。";
   cost DiceType.Aligned, 3;
-  weapon claymore {
-    on increaseSkillDamage {
-      :e.increaseDamage(1);
-    };
-    on useSkill {
-      usage perRound, 1;
-      const shields = :queryAll($.my.combatStatus);
-      const existing = shields.find((s) => s.variables.weaponId === :self.id);
-      const defId =
-        existing?.definition.id ??
-        BELL_SHIELDS.find((id) => !shields.some((s) => s.definition.id === id));
-      if (defId) {
-        :combatStatus(defId as CombatStatusHandle, "my", {
-          overrideVariables: {
-            weaponId: :self.id,
-          },
-        });
-      }
-    };
+  weapon claymore;
+  on increaseSkillDamage {
+    :e.increaseDamage(1);
+  };
+  on useSkill {
+    usage perRound, 1;
+    const shields = :queryAll($.my.combatStatus);
+    const existing = shields.find((s) => s.variables.weaponId === :self.id);
+    const defId =
+      existing?.definition.id ??
+      BELL_SHIELDS.find((id) => !shields.some((s) => s.definition.id === id));
+    if (defId) {
+      :combatStatus(defId as CombatStatusHandle, "my", {
+        overrideVariables: {
+          weaponId: :self.id,
+        },
+      });
+    }
   };
 };

@@ -22,6 +22,7 @@ const modsPath = [
   "../mods/level2.gts",
   "../mods/level3.gts",
   "../mods/level4.gts",
+  "../mods/level5.gts",
 ];
 
 export default async function physicalPreset() {
@@ -30,7 +31,7 @@ export default async function physicalPreset() {
     id: "shining-soul/physical",
     name: "闪魂·实体牌",
     version: "v7.2.0" as const,
-    config: { randomElementIncludesOmni: true },
+    config: { randomElementIncludesOmni: true, publicDice: true },
     deck: { whitelist: Object.keys(cardVersions).map(Number) },
     plugins: [
       {

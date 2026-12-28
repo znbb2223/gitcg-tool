@@ -54,7 +54,6 @@ export type {
   HandleT,
 } from "./type";
 export { typeHint } from "./utils";
-export type { SelectOption } from "@gi-tcg/typings";
 export { DiceType, DamageType, Aura, Reaction } from "@gi-tcg/typings";
 export {
   $,
@@ -71,7 +70,8 @@ export type {
 } from "../runtime/reactive/utils";
 export type { CharacterDefinition, EntityDefinition } from "../base/state";
 export {
-  type CustomEvent,
+  type InlineCustomEvent,
+  type StandaloneCustomEvent,
   createCustomEvent as customEvent,
 } from "../base/custom_event";
 export { originalDiceCostSizeOfCard as originalDiceCostOfCard } from "../utils";

@@ -18,6 +18,16 @@ import { render } from "@solidjs/web";
 
 import "./style.css";
 
+// Only the URL index is eager; portraits are fetched by visible history rows.
+const historyFaces = import.meta.glob<string>("./board-art/history/*.webp", {
+  eager: true,
+  import: "default",
+  query: "?url&no-inline",
+});
+Object.assign(window, {
+  __GI_HISTORY_FACE__: (id: number) => historyFaces[`./board-art/history/${id}.webp`],
+});
+
 (async () => {
   if (import.meta.env.PROD) {
     await import("core-js");
@@ -27,4 +37,3 @@ import "./style.css";
   root.innerHTML = "";
   render(() => <App />, root);
 })();
-

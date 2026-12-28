@@ -5,6 +5,7 @@ import getData from "@gi-tcg/data";
 import { CURRENT_VERSION } from "@gi-tcg/core";
 import { buildDeck, mutateDeck, playFastGame, styleOfDeck, validateDeck } from "@gi-tcg/ai";
 import { DEFAULT_ASSETS_MANAGER } from "@gi-tcg/assets-manager";
+import { lineupKey } from "../../ai/src/deck-identity";
 
 interface StartMessage {
   type: "start";
@@ -27,7 +28,7 @@ function rngFactory(seed: number) {
 }
 
 const charKeyOf = (deck: { characters: number[] }) =>
-  [...deck.characters].sort((a, b) => a - b).join(",");
+  lineupKey(deck.characters);
 
 self.addEventListener("message", async (event: MessageEvent<StartMessage>) => {
   const message = event.data;
@@ -44,7 +45,7 @@ self.addEventListener("message", async (event: MessageEvent<StartMessage>) => {
   const seen = new Set<string>();
 
   while (!stopped && Date.now() < message.deadline) {
-    const candidateBase =
+    const candidateBase: typeof target =
       localBest && rng() < 0.55
         ? mutateDeck(localBest.deck, deckData, rng).deck
         : buildDeck({ deckData, seed: Math.floor(rng() * 1e9), deckStrength: "strong" });

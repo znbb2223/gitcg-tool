@@ -57,6 +57,8 @@ export function PlayerInfoBox(props: PlayerInfoProps) {
         props.class,
       ]}
       data-opp={props.opp}
+      data-acting={props.status === PbPlayerStatus.ACTING && !props.declaredEnd}
+      data-ended={props.declaredEnd}
     >
       <div
         data-layout-key={props.opp ? "oppDiceCount" : "myDiceCount"}
@@ -72,46 +74,59 @@ export function PlayerInfoBox(props: PlayerInfoProps) {
       </div>
       <div class="grow-1" />
       <div
-        class={`hidden data-[shown]block py-0.5 pr-3 pl-3.5 ml-7
+        class={`declared-label hidden data-[shown]block py-0.5 pr-3 pl-3.5 ml-7
           bg-#e9e1d3 b-1 b-#403f44 text-#403f44 text-3 font-bold
            rounded-r-3 rounded-lb-0 rounded-lt-4 data-[opp]:rounded-lb-4 data-[opp]:rounded-lt-0`}
-        data-shown={props.declaredEnd}
+        data-shown={props.declaredEnd && props.status !== PbPlayerStatus.UNSPECIFIED}
         data-opp={props.opp}
       >
         {t("player.declaredEndStatus")}
       </div>
-      <div class="h-10 w-44 grid grid-cols-[2.5rem_6rem_2rem] grid-rows-1 isolate ml-2">
+      <div class="player-ribbon h-10 w-44 grid grid-cols-[2.5rem_6rem_2rem] grid-rows-1 isolate ml-2">
         <div
           class="grid-area-[1/1/2/4] rounded-l-full rounded-r-0 border-1.5 playerinfo-box z--1"
           data-opp={props.opp}
         />
         <Show when={props.avatarUrl} fallback={<div class="w-2" />}>
           <div
-            class="grid-area-[1/1] place-self-center h-8 w-8 rounded-full b-3 b-#9f6939 data-[opp]:b-#415671 bg-white/70"
+            class="avatar-rim grid-area-[1/1] place-self-center h-8 w-8 rounded-full b-3 b-#9f6939 data-[opp]:b-#415671 bg-white/70"
             data-opp={props.opp}
           />
           <img
             src={props.avatarUrl}
-            class="grid-area-[1/1] place-self-center w-6.5 h-6.5 rounded-full object-cover"
+            class="player-avatar grid-area-[1/1] place-self-center w-6.5 h-6.5 rounded-full object-cover"
           />
         </Show>
         <div class="grid-area-[1/2] flex flex-col">
-          <span class="text-3 leading-tight text-white w-24 overflow-hidden text-nowrap text-ellipsis mt-1">
+          <span class="player-name text-3 leading-tight text-white w-24 overflow-hidden text-nowrap text-ellipsis mt-1">
             {props.name || <>&nbsp;</>}
           </span>
           <AutoResizeText
             minFontSize={8}
-            class="text-2.5 h-5 w-24 text-white/40 text-start items-center"
+            class="player-activity text-2.5 h-5 w-24 text-white/40 text-start items-center"
           >
-            {statusTextMap()[props.status]}
+            {props.declaredEnd && props.status === PbPlayerStatus.UNSPECIFIED
+              ? t("player.declaredEndStatus")
+              : statusTextMap()[props.status]}
           </AutoResizeText>
         </div>
+        <button type="button" class="legend-info" aria-label={props.legendUsed ? "已使用秘传卡牌" : "未使用秘传卡牌"}
+          onClick={(event) => {
+            event.stopPropagation();
+            const tip = event.currentTarget.querySelector("span");
+            if (tip) {
+              for (const animation of tip.getAnimations()) { animation.cancel(); }
+              tip.animate([{ opacity: 1 }, { opacity: 1, offset: .86 }, { opacity: 0 }], 2100);
+            }
+          }}>
         <Show
           when={props.legendUsed}
-          fallback={<DiceLegend class="grid-area-[1/3] h-8 w-8 self-center" />}
+          fallback={<DiceLegend class="legend-ready grid-area-[1/3] h-8 w-8 self-center" />}
         >
-          <DiceLegendBg class="grid-area-[1/3] h-8 w-8 self-center" />
+          <DiceLegendBg class="legend-spent grid-area-[1/3] h-8 w-8 self-center" />
         </Show>
+        <span>{props.legendUsed ? "已使用秘传卡牌" : "未使用秘传卡牌"}</span>
+        </button>
       </div>
     </div>
   );

@@ -1,0 +1,46 @@
+@media (orientation:landscape){
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view][data-special-visible]{
+ &:has(.round-notification) .board-overlay{display:none!important}
+ &[data-board-view=switchHands][data-special-visible=no]{
+  & :is(.player-banner,.declare-end-marker,.dice-panel,.dice-shadow,.player-skills),& .board-controls>:not(.preview-toggle){display:none!important}
+  & .board-controls .preview-toggle{background:url(eye25.webp) center/contain no-repeat;box-shadow:0 0 1rem #ffb65499;opacity:1;filter:none}
+  & .preview-toggle>*{display:none}
+ }
+ & .board-controls:has(.board-options[data-open=yes]){translate:none;transform:none}
+ & .board-options[data-open=yes] .options-toggle{color:#35405a;background:#f4e9d4}
+ & .options-dismiss{background:transparent;inset:-150vmax}
+ & .board-options .options-list{box-sizing:border-box;top:-.23rem;right:4.37rem;width:21.1rem;height:14.3rem;padding:.78rem;gap:.87rem;flex-direction:column;border:.1rem solid #978e7d;background:#394154f7;box-shadow:0 0 0 .22rem #384051,0 .1rem .45rem #21160c77;border-radius:1.12rem}
+ & .options-list>button{display:grid;place-items:center;background:#dbd6ca;color:#394053;opacity:1;flex:1;width:100%;font-size:1.15rem;line-height:1;font-weight:700;border-radius:2rem;box-shadow:0 .1rem .2rem #17192833}
+ & .options-list>.giveup25:active{background:#f8d494}
+ &[data-tuning-payment=yes]{
+  & .board-controls .cancel-payment{font-size:0;background:url(close25.webp) center/contain no-repeat;box-shadow:none;translate:.12rem -.06rem}
+  & .payment-grid>[data-disabled]{opacity:1;overflow:visible}
+  & .payment-grid>[data-disabled] img{filter:saturate(.84) brightness(.88)}
+  & .payment-grid>[data-disabled]::before{content:'';position:absolute;right:2%;bottom:1%;width:35%;height:35%;background:url(ban25.webp) center/contain no-repeat;z-index:2;pointer-events:none;filter:drop-shadow(0 .05rem .1rem #23120188)}
+  & .tune25-title,& .tune25-preview,& .confirm25{position:absolute;left:50%;translate:-50% -50%;margin:0;place-self:start;box-sizing:border-box}
+  & .tune25-title{top:50%;width:100%;height:6.8%;display:flex;align-items:center;justify-content:center;gap:.34em;pointer-events:none;font-size:1.05rem;color:#ffefd6;font-weight:700;background:linear-gradient(90deg,transparent 7%,#815b39d9 44% 56%,#78563859 82%,transparent);border-block:.045rem solid #daab7555;mask-image:linear-gradient(90deg,transparent 7%,black 33% 80%,transparent 90%)}
+  & .tune25-title span{color:#f4aeff}
+  & .tune25-title [data-element=cryo]{color:#9eeaf8}
+  & .tune25-title [data-element=hydro]{color:#67c8ff}
+  & .tune25-title [data-element=pyro]{color:#ff9673}
+  & .tune25-title [data-element=anemo]{color:#70ead6}
+  & .tune25-title [data-element=geo]{color:#ffce63}
+  & .tune25-title [data-element=dendro]{color:#bde569}
+  & .tune25-preview{top:72.2%;width:6.58rem;height:3.05rem;display:flex;align-items:center;justify-content:space-between;pointer-events:none;clip-path:polygon(0 24%,18% 0,82% 0,100% 24%,100% 76%,82% 100%,18% 100%,0 76%);background:#99744c}
+  & .tune25-preview::before{content:'';position:absolute;inset:.17rem;clip-path:inherit;background:linear-gradient(#563b26,#735338 48%,#563c25);z-index:-1}
+  & :is(.from25,.to25,.empty25){width:2.55rem;height:2.55rem}
+  & .tune25-preview img[src$='/DiceCryoS.svg.webp']{content:url('cryo25.webp')}
+  & .tune25-preview img[src$='/DiceHydroS.svg.webp']{content:url('hydro25.webp')}
+  & .tune25-preview img[src$='/DicePyroS.svg.webp']{content:url('pyro25.webp')}
+  & .tune25-preview img[src$='/DiceElectroS.svg.webp']{content:url('electro25.webp')}
+  & .tune25-preview img[src$='/DiceAnemoS.svg.webp']{content:url('anemo25.webp')}
+  & .tune25-preview img[src$='/DiceGeoS.svg.webp']{content:url('geo25.webp')}
+  & .tune25-preview img[src$='/DiceDendroS.svg.webp']{content:url('dendro25.webp')}
+  & .tune25-title{padding-top:.2rem}
+  & .arrows25{display:flex;translate:-.08rem 0}
+  & .arrows25::before,& .arrows25::after{content:'';width:.52rem;height:.52rem;border-right:.16rem solid #c4a474;border-top:.16rem solid #c4a474;rotate:45deg}
+  & .confirm25{top:84.7%;width:11.5rem;height:2.88rem}
+  & .confirm25::after{content:'';position:absolute;left:9.4%;top:50%;translate:0 -50%;width:1.35rem;height:1.35rem;border-radius:50%;background:radial-gradient(circle,#333 25%,#ffd647 29% 34%,#303033 39%);pointer-events:none}
+  & .confirm25>:last-child{translate:.54rem 0;color:#404659;font-size:.93rem}
+ }
+}}

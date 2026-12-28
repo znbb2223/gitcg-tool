@@ -89,6 +89,7 @@ export interface SearchOptions {
    * 默认 false（沿用真实牌的重新分配）；用来 A/B 量化"偷看牌库内容"带来的虚高。
    */
   realisticHidden?: boolean;
+  skipRolloutPreview?: boolean;
   /** 局面价值配置：查表 / 神经网络 / 旧版线性的开关 */
   valueOptions?: ValueOptions;
   log?: (message: string) => void;

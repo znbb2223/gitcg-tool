@@ -212,7 +212,7 @@ export function Skill(props: ExpandableCardDataProps) {
   const skillTypeText = () => typeTagText(data().type, t) ?? "";
   return (
     <details
-      class={["flex flex-col min-h-0 skill-wrap", props.class]}
+      class={["flex flex-col min-h-0 skill-wrap skill-entry", props.class]}
       open={!props.asChild}
     >
       <summary class="flex flex-row items-center p-[0.25em] gap-[0.25em] cursor-pointer skill-header">
@@ -239,6 +239,7 @@ export function Skill(props: ExpandableCardDataProps) {
       </summary>
       <div class="p-[0.5em]">
         <DefinitionBoundary>
+          <span class="expanded-skill-type">{skillTypeText()}</span>
           <Description
             {...props}
             definitionId={props.input.definitionId}

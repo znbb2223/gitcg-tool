@@ -158,6 +158,7 @@ export interface PlayerInfo {
 }
 
 export interface ClientChessboardProps extends ComponentProps<"div"> {
+  spread?: boolean;
   rotation?: Rotation;
   autoHeight?: boolean;
   timer?: RpcTimer | null;
@@ -272,6 +273,13 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
     chooseActive: async ({ candidateIds }) => {
       // 等待当前的 ui 动画渲染完成
       await waitForUi(uiQueue.drain(), signal);
+      if (viewType() === "switchHandsEnd") {
+        forceRefreshData();
+        const pause = (ms: number) => waitForUi(new Promise<void>((resolve) => setTimeout(resolve, ms)), signal);
+        await pause(620);
+        setViewType("normal");
+        await pause(480);
+      }
       return waitForResponse<ChooseActiveResponse>(
         "chooseActive",
         signal,
@@ -302,7 +310,9 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
         signal,
         () => setViewType("switchHands"),
         (result) => {
-          if (result && result.removedHandIds.length > 0) {
+          if (result && savedState?.phase === PbPhaseType.INIT_HANDS) {
+            setViewType("switchHandsEnd");
+          } else if (result && result.removedHandIds.length > 0) {
             setViewType("switchHandsEnd");
             setTimeout(async () => {
               await uiQueue.drain();
@@ -377,11 +387,11 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
     } satisfies ChessboardData);
   };
 
-  const cancelRpc = () => {
+  const cancelRpc = (holdOpening = false) => {
     rpcScope?.abort(new Error("RPC cancelled"));
     rpcScope = null;
     setActionState(null);
-    setViewType("normal");
+    if (!holdOpening) { setViewType("normal"); }
     setSelectCardCandidates([]);
     setSelectOptionRequest(null);
     setDoingRpc(false);
@@ -447,7 +457,7 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
       );
     },
     rpc: async (req) => {
-      cancelRpc();
+      cancelRpc(viewType() === "switchHandsEnd" && req.request?.$case === "chooseActive");
       const controller = new AbortController();
       rpcScope = controller;
       try {
@@ -543,7 +553,7 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
     option.onGiveUp?.();
   };
 
-  const Wrapper = (props: ComponentProps<"div">) => (
+  const Wrapper = (props: ClientChessboardProps) => (
     <UiContext
       value={{
         ...option,

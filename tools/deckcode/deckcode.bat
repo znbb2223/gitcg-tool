@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 set "ALPH=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-set "MAP=%~dp0deckcode-map-v2.txt"
+set "MAP=%~dp0deckcode-map-730.txt"
 if not exist "%MAP%" call :write_map
 set "ALL="
 for /f "usebackq tokens=1,2,3 delims=:" %%a in ("%MAP%") do set "S_%%a=%%b"& set "R_%%b=%%a"& set "N_%%a=%%c"& set "ALL=!ALL! %%a"
@@ -9,6 +9,11 @@ goto menu
 
 :write_map
 > "%MAP%" echo 1101:1:\u7518\u96e8
+>> "%MAP%" echo 1614:638:\u8389\u5948\u5a05
+>> "%MAP%" echo 216141:639:\u5927\u5e08\u7ea7\u7684\u5192\u9669\u8005
+>> "%MAP%" echo 321043:640:\u4f0a\u6bd4\u5c3c\u4f2f\u9f99\u4e4b\u773c
+>> "%MAP%" echo 331014:641:\u5143\u7d20\u5e7b\u53d8\uff1a\u51bb\u7ed3\u795d\u4f51
+>> "%MAP%" echo 332067:642:\u5954\u6708
 >> "%MAP%" echo 1102:2:\u8fea\u5965\u5a1c
 >> "%MAP%" echo 1103:3:\u51ef\u4e9a
 >> "%MAP%" echo 1104:4:\u91cd\u4e91

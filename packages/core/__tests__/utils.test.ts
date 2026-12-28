@@ -14,7 +14,13 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { test, expect } from "vitest";
-import { shuffle, sortDice, computeConvertDice } from "../src/utils";
+import {
+  shuffle,
+  sortDice,
+  computeConvertDice,
+  costSize,
+  diceCostSize,
+} from "../src/utils";
 import { DiceType } from "@gi-tcg/typings";
 import {
   PlungingStatus,
@@ -69,7 +75,7 @@ const makePlayerState = (
   supports: [],
   combatStatuses: [],
   canCharged: false,
-  plungingStatus: PlungingStatus.NONE,
+  plungingStatus: PlungingStatus.None,
   declaredEnd: false,
   skipNextTurn: false,
   hasDefeated: false,
@@ -79,6 +85,18 @@ const makePlayerState = (
   roundSkillLog: new Map(),
   phaseDamageLog: [],
   phaseReactionLog: [],
+});
+
+test("special energy counts as neither dice nor ordinary energy", () => {
+  const cost = new Map<DiceType, number>([
+    [DiceType.Cryo, 3],
+    [DiceType.SpecialEnergy, 2],
+  ]);
+  expect(diceCostSize(cost)).toBe(3);
+  expect(costSize(cost)).toBe(3);
+  cost.set(DiceType.Energy, 2);
+  expect(diceCostSize(cost)).toBe(3);
+  expect(costSize(cost)).toBe(5);
 });
 
 test("sort dice", () => {

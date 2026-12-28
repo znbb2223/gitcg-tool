@@ -1,0 +1,15 @@
+/* The renderer owns a single 1280 x 576 coordinate system. The shell alone fits it. */
+@media (orientation:landscape){
+ body.game-active[data-mobile-classic=yes]:is([data-game-layout=classic],[data-game-layout=stretch]) .standalone-board-shell .gi-stage{
+   position:fixed;inset:auto;top:var(--y37);left:var(--x37);margin:0;
+   width:1280px;height:576px;max-width:none;max-height:none;
+   transform-origin:0 0;transform:scale(var(--sx37),var(--sy37));
+   & > .gi-tcg-chessboard-new.reset{width:1280px!important;height:576px!important;max-width:none!important;max-height:none!important}
+   & .chessboard-bg-container::before{width:134.2%!important}
+ }
+ body.game-active[data-game-layout=anchor] .gi-stage .gi-tcg-chessboard-new[data-board-view] .board-controls{
+   align-items:center;flex-wrap:nowrap;
+   & .current-turn-hint{translate:none;align-self:center;white-space:nowrap;flex-shrink:0}
+   & :is(.board-options,.options-toggle,.function-button){align-self:center}
+ }
+}

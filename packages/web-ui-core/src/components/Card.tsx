@@ -25,8 +25,10 @@ import {
 import { type CardInfo } from "./Chessboard";
 import {
   type PbDiceRequirement,
+  type ReadonlyDiceRequirement,
   CARD_TAG_ABYSS,
   CARD_TAG_CONDUCTIVE,
+  DiceType,
 } from "@gi-tcg/typings";
 import SelectingIcon from "../svg/SelectingIcon.svg?fb";
 import CardFrameNormal from "../svg/CardFrameNormal.svg?fb";
@@ -38,7 +40,7 @@ import ConductiveEffect from "../svg/ConductiveEffect.svg?fb";
 export interface CardProps extends CardInfo {
   selected: boolean;
   toBeSwitched: boolean;
-  realCost?: PbDiceRequirement[];
+  realCost?: ReadonlyDiceRequirement;
   hidden?: boolean;
   onClick?: (e: MouseEvent, currentTarget: HTMLElement) => void;
   onPointerEnter?: (e: PointerEvent, currentTarget: HTMLElement) => void;
@@ -46,6 +48,7 @@ export interface CardProps extends CardInfo {
   onPointerUp?: (e: PointerEvent, currentTarget: HTMLElement) => void;
   onPointerMove?: (e: PointerEvent, currentTarget: HTMLElement) => void;
   onPointerDown?: (e: PointerEvent, currentTarget: HTMLElement) => void;
+  onPointerCancel?: (e: PointerEvent) => void;
 }
 
 const transformKeyframes = (uiState: CardAnimatingUiState): Keyframe[] => {
@@ -130,6 +133,15 @@ const EFFECTLESS_DEFINITION_ID = 208;
 export function Card(props: CardProps) {
   let el!: HTMLDivElement;
   const data = createMemo(() => props.data);
+  const definitionCost = createMemo(
+    () =>
+      new Map(
+        data().definitionCost.map(({ type, count }) => [
+          type as DiceType,
+          count,
+        ]),
+      ),
+  );
   const realCost = createMemo(() => props.realCost);
 
   const style = createMemo(() => {
@@ -166,14 +178,38 @@ export function Card(props: CardProps) {
         const { delayMs, durationMs, onAnimationFinish } = uiState;
         const transformKf = transformKeyframes(uiState);
         const opacityKf = opacityKeyframes(uiState);
+        const exchange = el.closest('[data-exchange="busy"]');
+        if (exchange && uiState.start && uiState.end) {
+          const { start, end } = uiState;
+          const returning = end.rz === 90;
+          const pile = returning ? end : start;
+          const hand = returning ? start : end;
+          const away = hand.ry > 90;
+          const edge = { ...pile, x: pile.x + 3.68/.8, y: pile.y + (away ? -1.28 : .84)/.8 };
+          const row = { ...hand, x: hand.x + (away ? 3.2 : 0), y: hand.y - (away ? 2.6 : 0), z: hand.z + (away ? 0 : 9.04) };
+          const back = { ...row, x: row.x + (away ? 0 : 21), ry: 180 };
+          const frames = [
+            { offset: 0, ...cssPropertyOfTransform(row) },
+            { offset: .34, ...cssPropertyOfTransform(back) },
+            { offset: .65, ...cssPropertyOfTransform({...back, x: back.x*.6+edge.x*.4, y: back.y*.6+edge.y*.4, rz: 55}) },
+            { offset: 1, ...cssPropertyOfTransform(edge), scale: '0.8' },
+          ];
+          transformKf.splice(0, transformKf.length, ...(returning ? frames : frames.reverse().map(frame => ({...frame,offset:1-frame.offset}))));
+          opacityKf.splice(0, opacityKf.length, ...(returning ? [{opacity:1,offset:0},{opacity:1,offset:.92},{opacity:0,offset:1}] : [{opacity:0,offset:0},{opacity:1,offset:.08},{opacity:1,offset:1}]));
+        }
         const opt: KeyframeAnimationOptions = {
           delay: delayMs,
           duration: durationMs,
           fill: "both",
           // easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         };
+        const active: Animation[] = [];
         const applyAndWait = (el: Element, kf: Keyframe[]) => {
           const animation = el.animate(kf, opt);
+          if (exchange) {
+            active.push(animation);
+            return animation.finished.then(() => undefined, () => undefined);
+          }
           return animation.finished.then(() => {
             try {
               animation.commitStyles();
@@ -187,6 +223,9 @@ export function Card(props: CardProps) {
         ]).then(() => {
           onAnimationFinish?.();
         });
+        if (exchange) {
+          return () => { for (const a of active) { a.cancel(); } };
+        }
       }
     },
   );
@@ -202,6 +241,8 @@ export function Card(props: CardProps) {
           : style()
       }
       data-opp-hand={props.kind === "oppHand"}
+      data-card-area={props.kind}
+      data-pile-layer={props.pileLayer}
       data-layout-key={
         props.kind === "oppPile"
           ? "oppPile"
@@ -236,6 +277,8 @@ export function Card(props: CardProps) {
         e.stopPropagation();
         props.onPointerUp?.(e, e.currentTarget);
       }}
+      onPointerCancel={(e) => props.onPointerCancel?.(e)}
+      onLostPointerCapture={(e) => props.onPointerCancel?.(e)}
       onPointerMove={(e) => {
         e.stopPropagation();
         props.onPointerMove?.(e, e.currentTarget);
@@ -254,8 +297,9 @@ export function Card(props: CardProps) {
       <div class="pointer-events-none rounded-md z-1 card-animation" />
       <Switch>
         <Match when={props.toBeSwitched}>
-          {/* with animate no render */}
-          <ExchangeCard noRender class="w-18 h-18 place-self-center z-1" />
+          <div class="exchange-marker w-18 h-18 place-self-center z-1 pointer-events-none">
+            <ExchangeCard noRender class="w-full h-full" />
+          </div>
         </Match>
         <Match when={props.selected}>
           {/* with animate no render */}
@@ -268,11 +312,11 @@ export function Card(props: CardProps) {
       />
       <DiceCost
         class="absolute left-2 top--0.5 translate-x--50% flex flex-col gap-1 z-20"
-        cost={data().definitionCost}
+        cost={definitionCost()}
         diceClass="w-9 h-9 text-4.5 m--1 max-w-9 max-h-9"
         realCost={realCost()}
       />
-      <CardbackNormal class="rotate-y-180 translate-z--0.1px pointer-events-none" />
+      <CardbackNormal class="card-back rotate-y-180 translate-z--0.1px pointer-events-none" />
       <Show when={abyssDebuff()}>
         <div class="rotate-y-180 translate-z--0.2px rounded-1.2 abyss-debuff" />
       </Show>

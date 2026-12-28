@@ -24,3 +24,11 @@ android/gitcg.jks
 build-oneclick-*.log
 out/
 .oneclick-extract/
+
+# Generated from the verified 180 release (see docs/BUILD.zh.md)
+packages/standalone/src/board-art/**/*.webp
+packages/standalone/src/board-art/*.webp
+*.apk
+*.idsig
+*.jks
+*.keystore

@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import { PlungingStatus, StateSymbol } from "./base/state";
+import { EntryStatus, PlungingStatus, StateSymbol } from "./base/state";
 import { clampVariable } from "./data/utils";
 import type { Draft } from "immer";
 import {
@@ -49,8 +49,6 @@ import {
   type WeaponTag,
 } from "./base/character";
 import {
-  defineSkillInfo,
-  EventArg,
   type EventNames,
   type InitiativeSkillEventArg,
   type InitiativeSkillDefinition,
@@ -67,8 +65,9 @@ import {
   GiTcgCoreInternalError,
   GiTcgDataError,
 } from "./error";
-import type { ActionInfoWithModification } from "./preview";
-import type { PlayerConfig } from "./player";
+import type { ModifiedActionInfo } from "./game/preview";
+import type { PlayerConfig } from "./game/player";
+import type { PrimitiveOperations } from "./engine/primitive_operations";
 import type { MoveEntityM } from "./base/mutation";
 import type { ExEntityType } from "./data/type";
 
@@ -149,6 +148,7 @@ export function createCardEntity(
   return {
     [StateSymbol]: "entity",
     id: iterators.id--,
+    entryStatus: EntryStatus.Settled,
     definition,
     variables: Object.fromEntries(
       Object.entries(definition.varConfigs).map(
@@ -372,28 +372,9 @@ function getAllEntitiesImpl(
   return withArea ? resultWithArea : result;
 }
 
-/**
- * Get all characters may be able to trigger on `onBattleBegin`.
- * Consider `config.hostRelatedExecution`.
- * @param state
- * @returns
- */
-export function getAllCharacters(state: GameState): CharacterState[] {
-  if (state.config.hostRelatedExecution) {
-    return [
-      ...state.players[state.config.hostWho].characters,
-      ...state.players[flip(state.config.hostWho)].characters,
-    ];
-  } else {
-    return getAllEntities(state).filter(
-      (st): st is CharacterState => st.definition.type === "character",
-    );
-  }
-}
-
-export interface CallerAndTriggeredSkill {
+export interface CallerAndTriggeredSkill<E extends EventNames = EventNames> {
   caller: AnyState;
-  skill: TriggeredSkillDefinition;
+  skill: TriggeredSkillDefinition<E>;
 }
 
 export interface CallerAndInitiativeSkill {
@@ -451,11 +432,14 @@ export function initiativeSkillsOfPlayer(
  * @param triggerOn
  * @returns
  */
-export function allSkills(
+export function allSkills<E extends EventNames>(
   state: GameState,
-  triggerOn: EventNames,
-): CallerAndTriggeredSkill[] {
-  const result: CallerAndTriggeredSkill[] = [];
+  triggerOn: E,
+): CallerAndTriggeredSkill<E>[] {
+  const matches = (
+    skill: SkillDefinition,
+  ): skill is TriggeredSkillDefinition<E> => skill.triggerOn === triggerOn;
+  const result: CallerAndTriggeredSkill<E>[] = [];
   const activeChId = state.players[state.currentTurn].activeCharacterId;
   if (activeChId) {
     const caller = getEntityById(
@@ -464,17 +448,15 @@ export function allSkills(
     ) as CharacterState;
     for (const ext of state.extensions) {
       for (const skill of ext.definition.skills) {
-        if (skill.triggerOn === triggerOn) {
+        if (matches(skill)) {
           result.push({ caller, skill });
         }
       }
     }
   }
-  const collectFn =
-    triggerOn === "onBattleBegin" ? getAllCharacters : getAllEntities;
-  for (const entity of collectFn(state)) {
+  for (const entity of getAllEntities(state)) {
     for (const skill of entity.definition.skills) {
-      if (skill.triggerOn === triggerOn) {
+      if (matches(skill)) {
         result.push({ caller: entity, skill });
       }
     }
@@ -616,27 +598,6 @@ export interface CheckPreparingResult {
   skillId: number;
 }
 
-export function findReplaceAction(
-  state: GameState,
-  eventArg: EventArg,
-): SkillInfo | null {
-  const skills = allSkills(state, "replaceAction");
-  for (const { caller, skill } of skills) {
-    const area = getEntityArea(state, caller.id);
-    if (area.type !== "characters") {
-      continue;
-    }
-    const skillInfo = defineSkillInfo({
-      caller,
-      definition: skill,
-    });
-    if (skill.filter(state, skillInfo, eventArg)) {
-      return skillInfo;
-    }
-  }
-  return null;
-}
-
 export function isSkillDisabled(character: CharacterState): boolean {
   return character.entities.some((st) =>
     st.definition.tags.includes("disableSkill"),
@@ -763,7 +724,7 @@ export function getInsertedStateVariables<T extends AnyState>({
 export function isChargedPlunging(
   skill: SkillDefinition,
   player: PlayerState,
-  plungingStatus = PlungingStatus.ELIGIBLE,
+  timing: "doing" | "done",
 ) {
   if (!skill.initiativeSkillConfig) {
     return { charged: false, plunging: false };
@@ -778,24 +739,27 @@ export function isChargedPlunging(
   const asPlunging = activeCh.entities.some((et) =>
     et.definition.tags.includes("normalAsPlunging"),
   );
+  const validPlungingStatus =
+    timing === "doing" ? PlungingStatus.Eligible : PlungingStatus.Consumed;
   charged ||= player.canCharged;
-  plunging ||= player.plungingStatus === plungingStatus || asPlunging;
+  plunging ||= validPlungingStatus === player.plungingStatus || asPlunging;
   return { charged, plunging };
 }
 
 export function applyAutoSelectedDiceToAction(
-  actionInfo: ActionInfoWithModification,
+  actionInfo: ModifiedActionInfo,
   player: PlayerState,
   config: PlayerConfig,
-): ActionInfoWithModification {
+): ModifiedActionInfo {
   if (actionInfo.validity !== ActionValidity.VALID) {
     return actionInfo;
   }
+  const activeCh = player.characters[getActiveCharacterIndex(player)];
   const activeCharDice = new Set<DiceType>([
     elementOfCharacter(
       actionInfo.type === "switchActive"
         ? actionInfo.to.definition
-        : player.characters[getActiveCharacterIndex(player)].definition,
+        : activeCh.definition,
     ),
   ]);
   const usefulDice = playerUsefulDice(player);
@@ -818,15 +782,18 @@ export function applyAutoSelectedDiceToAction(
       validity: ActionValidity.NO_DICE,
     };
   }
-  const energy =
-    player.characters[getActiveCharacterIndex(player)].variables.energy;
-  const requiredEnergy = actionInfo.cost.get(DiceType.Energy) ?? 0;
-  if (energy < requiredEnergy) {
+  // 能量
+  const { requiredEnergy, currentEnergy } = getEnergyStatus(
+    actionInfo.cost,
+    activeCh,
+  );
+  if (currentEnergy < requiredEnergy) {
     return {
       ...actionInfo,
       validity: ActionValidity.NO_ENERGY,
     };
   }
+  // 秘传揭令
   const requiredLegend = actionInfo.cost.get(DiceType.Legend) ?? 0;
   if (player.legendUsed && requiredLegend > 0) {
     return {
@@ -837,6 +804,27 @@ export function applyAutoSelectedDiceToAction(
   return {
     ...actionInfo,
     autoSelectedDice,
+  };
+}
+/** 根据 DiceRequirement cost 获取该角色的可用能量（或特殊能量） */
+export function getEnergyStatus(
+  cost: ReadonlyDiceRequirement,
+  character: CharacterState,
+) {
+  const [energyType, requiredEnergy] = cost.has(DiceType.SpecialEnergy)
+    ? [DiceType.SpecialEnergy, cost.get(DiceType.SpecialEnergy)!]
+    : [DiceType.Energy, cost.get(DiceType.Energy) ?? 0];
+  const isSpecialEnergy = energyType === DiceType.SpecialEnergy;
+  const specialEnergyName = isSpecialEnergy
+    ? character.definition.specialEnergy?.variableName
+    : void 0;
+  const currentEnergy = specialEnergyName
+    ? (character.variables[specialEnergyName] ?? 0)
+    : (character.variables.energy ?? 0);
+  return {
+    currentEnergy,
+    requiredEnergy,
+    energyName: specialEnergyName ?? "energy",
   };
 }
 
@@ -851,20 +839,20 @@ export function playSkillOfCard(
 
 /** Get target candidates for playing a card, including support replacement. */
 export function getPlayCardTargetCandidates(
-  state: GameState,
+  ops: PrimitiveOperations,
   who: 0 | 1,
-  card: EntityState,
   skillInfo: PlayCardSkillInfo,
 ): InitiativeSkillEventArg[] {
+  const { state } = ops.mutator;
   const player = state.players[who];
   if (
-    card.definition.type === "support" &&
+    skillInfo.caller.definition.type === "support" &&
     player.supports.length === state.config.maxSupportsCount
   ) {
     return player.supports.map((support) => ({ targets: [support] }));
   }
   return (0, skillInfo.definition.initiativeSkillConfig.getTarget)(
-    state,
+    ops,
     skillInfo,
   );
 }
@@ -887,23 +875,25 @@ export const EMPTY_MAP: ReadonlyDiceRequirement = new Map([
   [DiceType.Aligned, 0],
 ]);
 
+export const isDiceCost = (ty: DiceType) => ty <= DiceType.Aligned;
+const isDiceOrNormalEnergyCost = (ty: DiceType) => ty <= DiceType.Energy;
+
 export function costOfCard(card: EntityDefinition): ReadonlyDiceRequirement {
   return playSkillOfCard(card)?.initiativeSkillConfig.requiredCost ?? EMPTY_MAP;
 }
 
 export function costSize(req: ReadonlyDiceRequirement): number {
-  return req.entries().reduce((acc, [dice, count]) => acc + count, 0);
+  return req
+    .entries()
+    .filter(([type]) => isDiceOrNormalEnergyCost(type))
+    .reduce((acc, [, count]) => acc + count, 0);
 }
 
 export function diceCostSize(req: ReadonlyDiceRequirement): number {
   return req
     .entries()
-    .reduce(
-      (acc, [dice, count]) =>
-        acc +
-        (dice !== DiceType.Energy && dice !== DiceType.Legend ? count : 0),
-      0,
-    );
+    .filter(([type]) => isDiceCost(type))
+    .reduce((acc, [, count]) => acc + count, 0);
 }
 
 export function originalDiceCostSizeOfCard(
@@ -1055,16 +1045,11 @@ export function applyAttachmentModifications(
     }
   }
   if (changedCostType !== null) {
-    const diceSize = diceCostSize(costs);
-    const energyCost = costs.get(DiceType.Energy) ?? 0;
-    const legendCost = costs.get(DiceType.Legend) ?? 0;
-    costs = new Map([[changedCostType, diceSize]]);
-    if (energyCost > 0) {
-      costs.set(DiceType.Energy, energyCost);
-    }
-    if (legendCost > 0) {
-      costs.set(DiceType.Legend, legendCost);
-    }
+    costs = new Map([
+      [changedCostType, diceCostSize(costs)],
+      // 非骰子类型的消耗的直接透传
+      ...costs.entries().filter(([type]) => !isDiceCost(type)),
+    ]);
   }
   return {
     requiredCost: normalizeCost(costs),

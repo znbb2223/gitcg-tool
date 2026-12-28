@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import { For, Match, Show, Switch, createSignal } from "solid-js";
+import { For, Match, Show, Switch, createSignal, onSettled, untrack } from "solid-js";
 import getData from "@gi-tcg/data";
 import {
   CURRENT_VERSION,
@@ -28,7 +28,7 @@ import {
 } from "@gi-tcg/core";
 import { StandaloneChild } from "./StandaloneChild";
 import { StandaloneParent } from "./StandaloneParent";
-import { IS_BETA, SERVER_HOST, WEB_CLIENT_BASE_PATH } from "@gi-tcg/config";
+import { IS_BETA } from "@gi-tcg/config";
 import { DeckBuilder } from "@gi-tcg/deck-builder";
 import "@gi-tcg/deck-builder/style.css";
 import "@gi-tcg/state-editor/style.css";
@@ -36,7 +36,7 @@ import { DEFAULT_ASSETS_MANAGER } from "@gi-tcg/assets-manager";
 import { GameStateEditor } from "@gi-tcg/state-editor";
 import { exportExperience, importExperience } from "./learning-storage";
 import { pickTextFile, saveTextFile } from "./native";
-import { DEFAULT_AI_WEIGHTS, GAME_VERSION, type AiWeights } from "@gi-tcg/ai";
+import { DEFAULT_AI_WEIGHTS, GAME_VERSION, validateDeck, type AiWeights } from "@gi-tcg/ai";
 
 enum GameMode {
   NotStarted = 0,
@@ -53,7 +53,8 @@ const ENABLE_PVP = false;
 type AiDifficulty = "easy" | "normal" | "hard" | "nightmare" | "hell" | "custom";
 
 import { RANDOM_DECK_CODES } from "./data/random-deck-codes";
-import { saveAiSettings } from "./ai-settings-store";
+import { loadAiSettings, saveAiSettings } from "./ai-settings-store";
+import { validateDeckRules } from "./deck-rules";
 import { loadAiFlags } from "./ai-flags";
 
 /** 每次进入从牌组库里随机挑两套预填（不做任何筛选） */
@@ -81,29 +82,25 @@ export function App() {
   const [replayFrameMutations, setFrameMutations] = createSignal<unknown[][]>([]);
   const [replayHistoryBlocks, setHistoryBlocks] = createSignal<readonly unknown[]>([]);
   const [replayFrameHistory, setFrameHistory] = createSignal<unknown[][]>([]);
+  const saved = loadAiSettings("sim");
   const [deck0, setDeck0] = createSignal(INIT_DECK0);
   const [deck1, setDeck1] = createSignal(INIT_DECK1);
   const [version, setVersion] = createSignal<Version>(CURRENT_VERSION);
   const [playMode, setPlayMode] = createSignal<PlayMode>("ai");
-  const [aiDelay, setAiDelay] = createSignal(700);
+  const [aiDelay, setAiDelay] = createSignal(saved.delayMs);
   const [aiBuildsDeck, setAiBuildsDeck] = createSignal(false);
   /** 搜索是否启用统一由「设置 → AI 推理组件」决定，面板不再单独开关 */
-  const [aiThinkingVersion, setAiThinkingVersion] = createSignal(0);
-  const aiThinking = () => {
-    // 依赖版本号以便设置变化后重新求值
-    aiThinkingVersion();
-    return loadAiFlags().search.enabled;
-  };
+  const aiThinking = () => loadAiFlags().search.enabled;
   const [aiPerfectInfo, setAiPerfectInfo] = createSignal(false);
   const [aiGoesFirst, setAiGoesFirst] = createSignal(true);
-  const [aiBlunder, setAiBlunder] = createSignal(0.15);
-  const [aiWeights, setAiWeights] = createSignal<AiWeights>({ ...DEFAULT_AI_WEIGHTS });
+  const [aiBlunder, setAiBlunder] = createSignal(saved.blunderRate);
+  const [aiWeights, setAiWeights] = createSignal<AiWeights>({ ...DEFAULT_AI_WEIGHTS, ...saved.weights });
   const [aiDeckStrength, setAiDeckStrength] = createSignal<"strong" | "weak" | "random">("random");
-  const [aiDifficulty, setAiDifficulty] = createSignal<AiDifficulty>("normal");
+  const [aiDifficulty, setAiDifficulty] = createSignal<AiDifficulty>("custom");
   const [aiStylePref, setAiStylePref] = createSignal<
     "auto" | "aggro" | "midrange" | "control" | "random" | "none"
-  >("auto");
-  const [thinkBudget, setThinkBudget] = createSignal(8000);
+  >(saved.style);
+  const [thinkBudget, setThinkBudget] = createSignal(loadAiFlags().search.budgetMs);
 
   // 高级选项改动后写到「模拟器」作用域的 AI 设置里（不用 effect，避免 Solid 2 的响应式域限制）
   const persistAiSettings = (
@@ -137,6 +134,7 @@ export function App() {
   const applyDifficulty = (level: AiDifficulty) => {
     setAiDifficulty(level);
     if (level === "easy") {
+      setThinkBudget(2000);
       setAiBlunder(0.35);
       setAiDeckStrength("weak");
       setAiDelay(300);
@@ -170,14 +168,13 @@ export function App() {
       .AndroidHost?.setOrientation?.(mode);
   };
 
-  const goHome = () => {
-    sessionStorage.removeItem(REPLAY_KEY);
-    setOrientation("portrait");
-    location.href = "/";
-  };
-
   // 系统返回键：对局/摆盘回到配置页，配置页才回工具首页
-  (window as { __dshBack?: () => string }).__dshBack = () => {
+  (window as { __dshBack?: () => string }).__dshBack = () => untrack(() => {
+    const cancel = document.querySelector<HTMLButtonElement>("#cancel-replay");
+    if (cancel) {
+      cancel.click();
+      return "handled";
+    }
     if (mode() === GameMode.Standalone && fromSnapshot()) {
       // 从摆盘器开的局：标记恢复草稿后回退历史到摆盘器（不新增条目）
       sessionStorage.setItem("gi-tcg-editor-resume", "1");
@@ -195,7 +192,7 @@ export function App() {
     }
     // 开局页没有可退的子界面时，回到进入模拟器之前的页面
     return "back";
-  };
+  });
 
   /** 从日志 bundle / 单局日志里选择一局，返回反序列化后的状态日志 */
   const chooseReplay = (raw: unknown) =>
@@ -205,6 +202,7 @@ export function App() {
         games?: {
           index: number;
           winner: number | null;
+          finished?: boolean;
           rounds?: number;
           stateLog: string;
           detailLog?: unknown;
@@ -215,16 +213,20 @@ export function App() {
         }[];
       };
       if (Array.isArray(bundle.games)) {
+        if (!bundle.games.length) {
+          reject(new Error("日志中没有对局"));
+          return;
+        }
         const overlay = document.createElement("div");
         overlay.style.cssText =
-          "position:fixed;inset:0;background:#000c;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-family:system-ui;color:#fff";
+          "position:fixed;inset:0;background:#000c;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:safe center;overflow:auto;padding:16px;gap:12px;font-family:system-ui;color:#fff";
         const title = document.createElement("div");
         title.textContent = `共 ${bundle.games.length} 局，选择要重演的：`;
         title.style.cssText = "font-size:18px;margin-bottom:8px";
         overlay.appendChild(title);
         for (const game of bundle.games) {
           const btn = document.createElement("button");
-          const resultText = game.winner === null ? "平局" : `玩家${game.winner + 1} 获胜`;
+          const resultText = game.finished === false ? "未结束" : game.winner === null ? "平局" : `玩家${game.winner + 1} 获胜`;
           btn.textContent = `第 ${game.index} 局 · ${resultText} · ${game.rounds ?? "?"} 回合`;
           btn.style.cssText =
             "min-width:260px;padding:12px 18px;border-radius:10px;border:1px solid #c8a15a;background:#1f242a;color:#f0e6d2;font-size:15px";
@@ -243,9 +245,9 @@ export function App() {
             setFrameHistory(
               Array.isArray(game.frameHistory) ? game.frameHistory : [],
             );
-            const entry = JSON.parse(game.stateLog);
-            const version = entry.gv?.replace(/^official\//, "");
             try {
+              const entry = typeof game.stateLog === "string" ? JSON.parse(game.stateLog) : game.stateLog;
+              const version = entry.gv?.replace(/^official\//, "");
               resolve(deserializeGameStateLog(getData(version as Version), entry));
             } catch (error) {
               reject(error);
@@ -254,12 +256,13 @@ export function App() {
           overlay.appendChild(btn);
         }
         const cancel = document.createElement("button");
+        cancel.id = "cancel-replay";
         cancel.textContent = "取消";
         cancel.style.cssText =
           "margin-top:8px;padding:8px 18px;border-radius:8px;border:none;background:#555;color:#fff";
         cancel.onclick = () => {
           overlay.remove();
-          reject("已取消");
+          reject(new DOMException("已取消", "AbortError"));
         };
         overlay.appendChild(cancel);
         document.body.appendChild(overlay);
@@ -297,29 +300,38 @@ export function App() {
         reader.readAsText(file);
       };
       input.oncancel = () => {
-        reject(`File upload canceled`);
+        reject(new DOMException("已取消", "AbortError"));
       };
       input.click();
     });
 
+  const replayError = (error: unknown) => {
+    if (!(error instanceof DOMException && error.name === "AbortError")) {
+      alert(`回放加载失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const openPendingReplay = () => {
   setOrientation("landscape");
   const pendingReplay = sessionStorage.getItem(REPLAY_KEY);
   if (pendingReplay) {
     sessionStorage.removeItem(REPLAY_KEY);
-    const parsed = JSON.parse(pendingReplay);
-    if (parsed?.kind === "gi-tcg-game-log-bundle" || Array.isArray((parsed as { games?: unknown }).games)) {
+    let parsed;
+    try {
+      parsed = JSON.parse(pendingReplay);
+    } catch {
+      parsed = {};
+    }
+    if (parsed?.kind === "gi-tcg-game-log-bundle" || Array.isArray(parsed?.games)) {
       chooseReplay(parsed)
         .then((logs) => {
           setLogs(logs);
           setMode(GameMode.Standalone);
         })
-        .catch((error) => {
-          alert(`回放加载失败：${error instanceof Error ? error.message : String(error)}`);
-        });
+        .catch(replayError);
     } else {
       try {
         if (parsed?.stateLog) {
-          const replayLog = JSON.parse(parsed.stateLog);
+          const replayLog = typeof parsed.stateLog === "string" ? JSON.parse(parsed.stateLog) : parsed.stateLog;
           const version = replayLog.gv?.replace(/^official\//, "");
           setLogs(
             deserializeGameStateLog(getData(version as Version), replayLog as never),
@@ -344,6 +356,7 @@ export function App() {
     }
   }
 
+  };
   const downloadExperience = () => {
     const name = `ai-experience-${GAME_VERSION}-${new Date().toISOString().slice(0, 10)}.json`;
     try {
@@ -372,6 +385,11 @@ export function App() {
     cards: [],
   });
   const openDeckBuilder = () => {
+    try {
+      setDeckBuilderValue(DEFAULT_ASSETS_MANAGER.decode(deck1()));
+    } catch {
+      setDeckBuilderValue({ characters: [], cards: [] });
+    }
     setLoadDeckBuilder(true);
     deckBuilderDialog.showModal();
   };
@@ -396,6 +414,7 @@ export function App() {
   const saveDeckBuilderValue = async () => {
     const deck = deckBuilderValue();
     try {
+      Game.createInitialState({ decks: [deck, deck], data: getData(version()) });
       const code = DEFAULT_ASSETS_MANAGER.encode(deck);
       await navigator.clipboard.writeText(code);
       alert(`Deck code copied to clipboard: ${code}`);
@@ -428,6 +447,43 @@ export function App() {
   const [editorSnapshot, setEditorSnapshot] = createSignal<GameState | null>(null);
   const [editorLaunched, setEditorLaunched] = createSignal(false);
 
+  const deckLabel = (who: 0 | 1) => playMode() === "ai"
+    ? (who === 0 ? "AI 牌组" : "我的牌组")
+    : (who === 0 ? "先手牌组" : "后手牌组");
+  const autoDeck = () => playMode() === "ai" && aiBuildsDeck();
+  const startMatch = async () => {
+    const deckData = await DEFAULT_ASSETS_MANAGER.getDeckData().catch(() => null);
+    if (!deckData) {
+      alert("无法读取构筑规则，未开始对局。请检查离线资源。");
+      return;
+    }
+    for (const who of [0, 1] as const) {
+      if (who === 0 && autoDeck()) {
+        continue;
+      }
+      try {
+        const deck = DEFAULT_ASSETS_MANAGER.decode((who === 0 ? deck0() : deck1()).trim());
+        const errors = validateDeckRules(deck, { extraErrors: validateDeck(deck, deckData).errors });
+        if (errors.length) {
+          throw new Error(errors[0]);
+        }
+      } catch (error) {
+        alert(`${deckLabel(who)}无效，请检查牌组码。${error instanceof Error ? error.message : ""}`);
+        return;
+      }
+    }
+    setLogs(undefined);
+    setFromSnapshot(false);
+    setEditorLaunched(false);
+    setReplayDetailLog([]);
+    setDetailRanges([]);
+    setFrameMutations([]);
+    setHistoryBlocks([]);
+    setFrameHistory([]);
+    persistAiSettings();
+    setMode(GameMode.Standalone);
+  };
+
   const onEditorSubmit = (state: GameState) => {
     setEditorSnapshot(state);
     setEditorLaunched(true);
@@ -436,18 +492,22 @@ export function App() {
   };
 
   // 摆盘器的「开始对局」：把快照经 sessionStorage 带过来，直接以该局面开局
-  {
+  onSettled(() => {
+    openPendingReplay();
     const pendingSnapshot = sessionStorage.getItem("gi-tcg-start-snapshot");
     if (pendingSnapshot) {
       sessionStorage.removeItem("gi-tcg-start-snapshot");
       try {
         const payload = JSON.parse(pendingSnapshot) as {
           mode?: PlayMode;
+          version?: string;
           log?: Parameters<typeof deserializeGameStateLog>[1];
         };
         if (payload?.log) {
-          const restored = deserializeGameStateLog(getData(version()), payload.log);
+          const snapshotVersion = VERSIONS.find((v) => v === payload.version) ?? CURRENT_VERSION;
+          const restored = deserializeGameStateLog(getData(snapshotVersion), payload.log);
           if (restored.length > 0) {
+            setVersion(snapshotVersion);
             setFromSnapshot(true);
             setPlayMode(payload.mode ?? "ai");
             setLogs(restored);
@@ -459,7 +519,7 @@ export function App() {
         console.error(error);
       }
     }
-  }
+  });
 
   return (
     <div>
@@ -471,10 +531,7 @@ export function App() {
                 <button
                   type="button"
                   class="start-top"
-                  onClick={() => {
-                    persistAiSettings();
-                    setMode(1);
-                  }}
+                  onClick={startMatch}
                 >
                   开始对局
                 </button>
@@ -482,16 +539,19 @@ export function App() {
               </div>
               <div class="config-panel__title">对局配置</div>
               <div class="config-panel__deck">
-                <label>先手牌组</label>
+                <label for="deck0">{deckLabel(0)}</label>
                 <input
+                  id="deck0"
+                  disabled={autoDeck()}
                   type="text"
-                  value={deck0()}
+                  value={autoDeck() ? "开局时由 AI 自动组牌" : deck0()}
                   onInput={(e) => setDeck0(e.currentTarget.value)}
                 />
               </div>
               <div class="config-panel__deck">
-                <label>后手牌组</label>
+                <label for="deck1">{deckLabel(1)}</label>
                 <input
+                  id="deck1"
                   type="text"
                   value={deck1()}
                   onInput={(e) => setDeck1(e.currentTarget.value)}
@@ -509,7 +569,7 @@ export function App() {
                 </select>
               </div>
               <div class="config-panel__hint">
-                离线包只带最新版（v7.2.0）的立绘与卡牌说明；切到旧版本只影响规则与数值，素材仍按最新版显示。
+                离线包只带最新版（{CURRENT_VERSION}）的立绘与卡牌说明；切到旧版本只影响规则与数值，素材仍按最新版显示。
               </div>
               <div class="config-panel__deck">
                 <label>对局模式</label>
@@ -582,7 +642,7 @@ export function App() {
                       type="range"
                       min="0"
                       max="0.5"
-                      step="0.05"
+                      step="0.01"
                       value={aiBlunder()}
                       onInput={(e) => {
                         setAiBlunder(Number(e.currentTarget.value));
@@ -709,6 +769,9 @@ export function App() {
                           setAiDifficulty("custom");
                         }}
                       >
+                        <Show when={![2000, 8000, 15000, 25000].includes(thinkBudget())}>
+                          <option value={String(thinkBudget())}>{thinkBudget() / 1000} 秒</option>
+                        </Show>
                         <option value="2000">2 秒</option>
                         <option value="8000">8 秒</option>
                         <option value="15000">15 秒</option>
@@ -740,7 +803,7 @@ export function App() {
               <div class="config-panel__button-group">
                 <button
                   onClick={async () => {
-                    const logs = await importLog().catch(alert);
+                    const logs = await importLog().catch(replayError);
                     if (logs) {
                       setLogs(logs);
                       setMode(1);
@@ -848,12 +911,12 @@ export function App() {
             initialFrameMutations={replayFrameMutations()}
             initialHistoryBlocks={replayHistoryBlocks()}
             initialFrameHistory={replayFrameHistory()}
-            deck0={deck0()}
-            deck1={deck1()}
+            deck0={autoDeck() ? INIT_DECK0 : deck0().trim()}
+            deck1={deck1().trim()}
             version={version()}
             playMode={playMode()}
             aiDelayMs={aiDelay()}
-            aiBuildsDeck={aiBuildsDeck()}
+            aiBuildsDeck={autoDeck()}
             aiThinking={aiThinking()}
             aiThinkBudgetMs={thinkBudget()}
             aiPerfectInfo={aiPerfectInfo()}
@@ -861,7 +924,7 @@ export function App() {
             aiWeights={aiWeights()}
             aiBlunderRate={aiBlunder()}
             aiDeckStrength={aiDeckStrength()}
-            aiGoesFirst={aiGoesFirst()}
+            aiGoesFirst={playMode() !== "ai" || aiGoesFirst()}
             onExit={() => setMode(GameMode.NotStarted)}
           />
         </Match>

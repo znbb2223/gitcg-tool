@@ -1,0 +1,39 @@
+/* Only loaded on the old compositing path. Keep the table in a separate
+   stacking context from the interactive planes and card inspection panel. */
+.gi-stage .gi-tcg-chessboard-new[data-special-visible=yes]>.transform-origin-center>.relative.preserve-3d,
+.gi-stage .gi-tcg-chessboard-new[data-inspecting]>.transform-origin-center>.relative.preserve-3d{transform-style:flat;isolation:isolate}
+/* Keep the pre-105 translation/scale order. 104 also understands inline
+   scale, so suppress that second scale only while the card is in a pile. */
+.gi-stage .gi-tcg-chessboard-new .card[data-pile-layer]{--s41:scale(.8);scale:none!important}
+/* autoHeight reserves 90% of 576px. Restore the full playfield on this
+   entire pre-105 path, independently of aspect-ratio support (88+). */
+body[data-mobile-classic=yes] .gi-stage .gi-tcg-chessboard-new>.transform-origin-center{grid-template-rows:111.111111%!important}
+.gi-stage .gi-tcg-chessboard-new[data-special-visible=yes] .card[data-card-area=switching]{z-index:5}
+.gi-stage .gi-tcg-chessboard-new[data-special-visible=yes] .preserve-3d>.absolute.inset-0[data-shown]{z-index:2;transform:none!important}
+.gi-stage .gi-tcg-chessboard-new .gi-tcg-card-data-viewer .card-face{height:calc(var(--card-width) * 12 / 7);flex-shrink:0}
+.gi-stage .gi-tcg-chessboard-new .gi-tcg-card-data-viewer .portrait-energy span{height:0;padding-bottom:100%}
+@supports not (aspect-ratio:1/1){
+ .gi-stage .gi-tcg-card-data-viewer .card-face+.card-panel{margin-left:1.25em}
+ .gi-stage .skill-entry summary::-webkit-details-marker{display:none}
+ .gi-stage .card-panel .skill-entry+.skill-entry{margin-top:.5em}
+ .gi-stage .skill-entry summary>*+*,.gi-stage .card-tag+.card-tag{margin-left:.32em}
+ .gi-stage .board-controls .preview-toggle{margin-left:.6rem}
+ .gi-stage .board-controls .board-options{margin-left:1rem}
+ .gi-stage .player-skills .skill-button+.skill-button{margin-left:.35rem}
+}
+.gi-stage .gi-tcg-chessboard-new[data-board-view=switchHands][data-special-visible=yes] .card[data-pile-layer]>.card-back{filter:brightness(.9) saturate(.83)!important}
+.gi-stage .gi-tcg-chessboard-new[data-board-view=switchHands][data-special-visible=yes] .card[data-opp-hand]>.card-back{filter:none!important}
+.gi-stage .gi-tcg-chessboard-new .card[data-pile-layer="0"]{z-index:1}
+.gi-stage .gi-tcg-chessboard-new .card[data-card-area=myHand]{z-index:1}
+.gi-stage .gi-tcg-chessboard-new .card[data-card-area=dragging]{z-index:6}
+/* Before Chromium 123 stroke is painted over text fill. Simulate an outer
+   stroke with shadows instead, preserving the original state colours. */
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view][data-special-visible] [data-count-area] span,
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view][data-special-visible] :not(svg)>.hp-value,
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view][data-special-visible] .portrait-health,
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view][data-special-visible] .play-cost,
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view][data-special-visible] .card[data-card-area] [data-color],
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view][data-special-visible] .player-skills [data-color]{
+ -webkit-text-stroke:0 transparent!important;
+ text-shadow:-.055em 0 #362615,.055em 0 #362615,0 -.055em #362615,0 .055em #362615,-.04em -.04em #362615,.04em -.04em #362615,-.04em .04em #362615,.04em .04em #362615,0 .055em .1em #372614!important;
+}

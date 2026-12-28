@@ -131,12 +131,43 @@ define combatStatus {
 };
 
 /**
+ * @id 112174
+ * @name 引力干涉
+ * @description
+ * 敌方受到月感电/月绽放/月结晶反应后：造成1点雷元素伤害/草元素伤害/岩元素伤害。（每回合1次，不可叠加）
+ */
+define combatStatus {
+  id 112174 as GravityInterference;
+  since "v7.3.0";
+  once reaction {
+    listenTo all;
+    when :(
+      !:e.target.isMine() &&
+        (
+          [
+            Reaction.LunarElectroCharged,
+            Reaction.LunarBloom,
+            Reaction.LunarCrystallizeHydro,
+          ] as Reaction[]
+        ).includes(:e.type)
+    );
+    if (:e.type === Reaction.LunarElectroCharged) {
+      :damage(DamageType.Electro, 1, $.macros.oppActivePrioritized);
+    } else if (:e.type === Reaction.LunarBloom) {
+      :damage(DamageType.Dendro, 1, $.macros.oppActivePrioritized);
+    } else if (:e.type === Reaction.LunarCrystallizeHydro) {
+      :damage(DamageType.Geo, 1, $.macros.oppActivePrioritized);
+    }
+  };
+};
+
+/**
  * @id 12171
  * @name 月露泼降
  * @cost 1*Hydro, 2*Void
  * @description
  * 造成1点水元素伤害。
- * 本局游戏中，敌方累计受到3次月曜反应后，如果我方手牌中存在附着有费用降低的卡牌，则将随机1张附着有费用降低的手牌置于牌组顶，然后再造成1点草元素伤害。（每回合1次）
+ * 本局游戏中，敌方累计受到4次月曜反应后，如果我方手牌中存在附着有费用降低的卡牌，则将随机1张附着有费用降低的手牌置于牌组顶，然后再造成1点草元素伤害。（每回合1次）
  */
 define skill {
   id 12171 as MoondewCascade;
@@ -183,31 +214,13 @@ define skill {
  * @cost
  * @description
  * 【被动】本局游戏中，敌方受到感电反应/绽放反应/结晶(水)反应时，改为月感电/月绽放/月结晶反应。
- * 敌方受到月感电/月绽放/月结晶反应后：造成1点雷元素伤害/草元素伤害/岩元素伤害。（每回合1次）
+ * 行动阶段开始时：我方获得1层引力干涉。
  */
 define skill {
   id 12174 as MoonsignBenedictionMoonlightLentUntoYou;
   skillType passive {
-    on reaction {
-      listenTo all;
-      when :(
-        !:e.target.isMine() &&
-          (
-            [
-              Reaction.LunarElectroCharged,
-              Reaction.LunarBloom,
-              Reaction.LunarCrystallizeHydro,
-            ] as Reaction[]
-          ).includes(:e.type)
-      );
-      usage perRound, 1 { name usagePerRound1; };
-      if (:e.type === Reaction.LunarElectroCharged) {
-        :damage(DamageType.Electro, 1, $.macros.oppActivePrioritized);
-      } else if (:e.type === Reaction.LunarBloom) {
-        :damage(DamageType.Dendro, 1, $.macros.oppActivePrioritized);
-      } else if (:e.type === Reaction.LunarCrystallizeHydro) {
-        :damage(DamageType.Geo, 1, $.macros.oppActivePrioritized);
-      }
+    on actionPhase {
+      :combatStatus(GravityInterference);
     };
   };
 };
@@ -260,7 +273,7 @@ define skill {
     on useSkill {
       asSkillType normal;
       when :(
-        :getExtensionState().reactionCount[flip(:self.who)] >= 3 &&
+        :getExtensionState().reactionCount[flip(:self.who)] >= 4 &&
           :e.skill.definition.id === MoondewCascade &&
           :query($.my.hand.with($.def(CostReduction)))
       );
@@ -311,43 +324,42 @@ define character {
  * 敌方受到月结晶后：自动免费打出手牌中当前元素骰费用最高的1张月笼协奏。（每回合2次）
  * （牌组中包含哥伦比娅，才能加入牌组）
  */
-define card {
+define equipment {
   id 212171 as RadianceOverBlossomsAndPeaks;
   since "v7.1.0";
   cost DiceType.Hydro, 3;
-  talent Columbina {
-    on staged {
-      :useSkill(EternalTides);
-    };
-    on reaction {
-      listenTo all;
-      when :(
-        !:e.target.isMine() &&
-          (
-            [
-              Reaction.LunarElectroCharged,
-              Reaction.LunarBloom,
-              Reaction.LunarCrystallizeHydro,
-            ] as Reaction[]
-          ).includes(:e.type)
+  talent Columbina;
+  on staged {
+    :useSkill(EternalTides);
+  };
+  on reaction {
+    listenTo all;
+    when :(
+      !:e.target.isMine() &&
+        (
+          [
+            Reaction.LunarElectroCharged,
+            Reaction.LunarBloom,
+            Reaction.LunarCrystallizeHydro,
+          ] as Reaction[]
+        ).includes(:e.type)
+    );
+    usage perRound, 2;
+    if (:e.type === Reaction.LunarElectroCharged) {
+      :gainEnergy(1, $.macros.myFirstEnergyNotFull);
+    } else if (:e.type === Reaction.LunarBloom) {
+      :combatStatus(ResColumbina);
+    } else if (:e.type === Reaction.LunarCrystallizeHydro) {
+      const targetCard = :query(
+        $.my.hand
+          .def(LunarSymphony)
+          .orderBy(0, "-", $.keys.diceCost)
+          .limit(1),
       );
-      usage perRound, 2;
-      if (:e.type === Reaction.LunarElectroCharged) {
-        :gainEnergy(1, $.macros.myFirstEnergyNotFull);
-      } else if (:e.type === Reaction.LunarBloom) {
-        :combatStatus(ResColumbina);
-      } else if (:e.type === Reaction.LunarCrystallizeHydro) {
-        const targetCard = :query(
-          $.my.hand
-            .def(LunarSymphony)
-            .orderBy(0, "-", $.keys.diceCost)
-            .limit(1),
-        );
-        if (targetCard) {
-          :playCard(targetCard, "random");
-        }
+      if (targetCard) {
+        :playCard(targetCard, "random");
       }
-    };
+    }
   };
 };
 

@@ -1,16 +1,11 @@
-## 本项目快速上手（fork：七圣召唤工具 · 离线版）
+# 七圣召唤工具 · 180 / 7.3.0
 
-- **是什么**：基于上游 gi-tcg 的离线/手游化封装 + 安卓壳 + 牌组码工具 + AI 训练器；文档索引见 `docs/README.md`。
-- **素材不入库**：先按 `docs/ASSETS.zh.md` 抓 `packages/standalone/public/assets-local` 与 `public/data`，否则页面是空壳（这不是构建失败）。
-- **构建**：`sh build-oneclick.sh`（一条龙出 APK）；手动构建用
-  `pnpm install --config.package-import-method=copy && pnpm --filter "@gi-tcg/standalone..." build`
-  （按依赖拓扑构建，只手动跑 4 个 filter 会漏 `@gi-tcg/typings`）。产物在 `packages/standalone/dist`。
-- **手机/arm64**：装依赖前设 `PUPPETEER_SKIP_DOWNLOAD=1`；MT 内置终端无 Node/JDK，需 Termux/proot。
-- **本地验收**：`cd packages/standalone/dist && python3 -m http.server 8899`，打开 `hub.html`；截图 / DOM 尺寸 / 像素验收规范见 `docs/TESTING.zh.md`。
-- **安卓壳**：`android/README.md` + `docs/BUILD.zh.md` 第 4 节；签名 keystore 必须固定，换签名只能卸载重装。
-- **关键地图**：`packages/core`（引擎）/ `packages/ai`（AI）/ `packages/standalone`（应用）/ `android/`（壳）/ `tools/deckcode`（牌组码）/ `docs/`（文档）。
-- **硬约束**：APK 零权限、不联网、origin 固定 `http://127.0.0.1:8765`；卡牌数据当前 7.2.0 且短期不更新，升级见 `docs/MAINTENANCE.zh.md`。
-- **提交前**：`pnpm -r check`、`pnpm test`；改文档后检查代码块围栏成对。
+先读 [交接](docs/HANDOFF-180.zh.md)、[已知问题](docs/KNOWN-ISSUES.zh.md)、[构建](docs/BUILD.zh.md)。不要以旧总结或工作树版本号代替二进制证据。
+
+- 固定 20:9、三布局、离线零权限、原存储 origin、分档路由与逻辑图片。改动另开分支，不能修改用户环境或真实存档。
+- 源码、43 段编译后补丁和分档装配共同决定画面。干净检出：`sh build-oneclick.sh --from-apk /path/180.apk`。未签名输出，不会生成密钥。
+- 不把用户截图、原视频、证书私钥、下载物、牌库数据或训练日志放进 Git。不要清理未经确认的历史资料。
+- 改文档同步两份内置副本；代码测试和回归范围见 [测试](docs/TESTING.zh.md)。
 
 ## Commits and PR Titles
 

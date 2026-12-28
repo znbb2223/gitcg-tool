@@ -1,0 +1,6 @@
+@media (orientation:landscape){
+ body.game-active .standalone-board-shell{background-image:none!important;background-color:#2b2118}
+ body.game-active[data-game-layout] .standalone-board-shell .gi-stage{--cut-left:0px!important;--cut-right:0px!important;--cut-top:0px!important;--cut-bottom:0px!important}
+ body.game-active .gi-stage .gi-tcg-chessboard-new .board-controls{margin-right:0}
+ body.game-active .gi-stage .gi-tcg-chessboard-new .card[data-pile-layer]{clip-path:none}
+}

@@ -29,7 +29,7 @@ import type {
   InitiativeSkillDefinition,
   TriggeredSkillDefinition,
 } from "./skill";
-import { randomSeed } from "../random";
+import { randomSeed } from "./random";
 import type { Version } from "..";
 import { versionLt } from "./version";
 import type {
@@ -61,6 +61,7 @@ export interface GameConfig {
   readonly adventureSpotCandidatesCount: number;
   readonly initialDiceCount: number;
   readonly maxDiceCount: number;
+  readonly publicDice: boolean;
   /**
    * modifyAction 级联结算过程中所选骰子已被意外消耗时的处理方式。
    *
@@ -73,18 +74,9 @@ export interface GameConfig {
   readonly unexpectedInsufficientDice: InsufficientDiceBehavior;
 
   /**
-   * 房主玩家编号。当开启 `hostRelatedExecution` 时，房主-房客顺序将影响部分结算效果。
+   * 角色激活和 HCI 事件先收集房主一方，默认玩家 0。
    */
   readonly hostWho: 0 | 1;
-
-  /**
-   * 是否启用房主-房客相关的结算执行顺序。
-   * 1. 战斗开始时的事件响应顺序将改为房主 -> 房客，而非默认的 0 -> 1。
-   * 2. HCI 事件的重排顺序将改为 0 -> 1，而非触发先后顺序。
-   *
-   * @defaults `false`
-   */
-  readonly hostRelatedExecution: boolean;
 
   readonly randomElementIncludesOmni: boolean;
 }
@@ -93,6 +85,7 @@ export const getDefaultGameConfig = (): GameConfig => ({
   initialDiceCount: 8,
   initialHandsCount: 5,
   maxDiceCount: 16,
+  publicDice: false,
   maxHandsCount: 10,
   maxPileCount: 200,
   maxRoundsCount: 15,
@@ -102,7 +95,6 @@ export const getDefaultGameConfig = (): GameConfig => ({
   randomSeed: randomSeed(),
   unexpectedInsufficientDice: "skipConsume",
   hostWho: 0,
-  hostRelatedExecution: false,
   randomElementIncludesOmni: false,
 });
 
@@ -170,9 +162,9 @@ export interface GameState {
 }
 
 export enum PlungingStatus {
-  NONE,
-  ELIGIBLE,
-  CONSUMED,
+  None,
+  Eligible,
+  Consumed,
 }
 
 export interface PlayerState {
@@ -204,7 +196,7 @@ export interface PlayerState {
    */
   readonly roundSkillLog: ReadonlyMap<number, number[]>;
   /**
-   * 我方在当前阶段造成的伤害 DamageEventArg 记录列表
+   * 我方角色在当前阶段受到的伤害 DamageEventArg 记录列表
    */
   readonly phaseDamageLog: unknown[];
   /**
@@ -224,16 +216,47 @@ export interface CharacterState {
   readonly [StateSymbol]: "character";
   readonly id: number;
   readonly definition: CharacterDefinition;
+  readonly entryStatus: EntryStatus;
   readonly entities: readonly EntityState[];
   readonly variables: CharacterVariables;
+}
+
+export enum EntryStatus {
+  Settled,
+  /** 常规入场 */
+  Pending,
+  /** 抓牌入场 */
+  PendingFromDrawn,
+  /** 转换定义后入场 */
+  PendingFromTransform,
 }
 
 export interface EntityState<Ty extends EntityType = EntityType> {
   readonly [StateSymbol]: "entity";
   readonly id: number;
   readonly definition: EntityDefinition<Ty>;
+  readonly entryStatus: EntryStatus;
   readonly variables: Variables;
   readonly attachments: AttachmentState[];
+}
+
+export function createInitialCardState(
+  definition: EntityDefinition,
+  id: number,
+  entryStatus = EntryStatus.Pending,
+): EntityState {
+  return {
+    [StateSymbol]: "entity",
+    id,
+    definition,
+    entryStatus,
+    variables: Object.fromEntries(
+      Object.entries(definition.varConfigs).map(
+        ([name, { initialValue }]) => [name, initialValue] as const,
+      ),
+    ),
+    attachments: [],
+  };
 }
 
 export interface AttachmentState {

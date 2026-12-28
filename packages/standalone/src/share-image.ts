@@ -8,7 +8,7 @@ export interface ShareImageDeck {
 }
 
 export interface ShareImageOptions {
-  /** 「版本 7.2.0」下面的副标题，如"胜率 53.9% · 15 局" */
+  /** 版本下面的副标题，如"胜率 53.9% · 15 局" */
   note?: string;
   /** 牌组码：单独占一行（不写"牌组码"字样），太长自动折行 */
   code?: string;
@@ -148,7 +148,7 @@ export async function renderDeckShareImage(
   const versionFont = "30px system-ui, sans-serif";
   const titleFont = "bold 54px system-ui, sans-serif";
   const codeMetrics = metricsOf(rawCode || "A", codeFont);
-  const versionMetrics = metricsOf("版本 7.2.0", versionFont);
+  const versionMetrics = metricsOf("版本 7.3.0", versionFont);
   const titleMetrics = metricsOf("七圣召唤 · 牌组图", titleFont);
   const codeStartY = 265 - codeMetrics.descent; // 牌组码底边 245
   // 实测渲染边缘会多出约 4px（字形抗锯齿/度量偏差），这里补偿
@@ -194,7 +194,7 @@ export async function renderDeckShareImage(
   ctx.fillText("七圣召唤 · 牌组图", M, titleY);
   ctx.font = versionFont;
   ctx.fillStyle = "#7a6a50";
-  ctx.fillText("版本 7.2.0", M, versionY);
+  ctx.fillText("版本 7.3.0", M, versionY);
   ctx.font = `${codeFontSize}px ui-monospace, Menlo, Consolas, monospace`;
   ctx.fillStyle = "#8a7658";
   codeLines.forEach((line, index) => {

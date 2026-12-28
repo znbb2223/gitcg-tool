@@ -1,3 +1,5 @@
+> オフライン版：**0.11.180（301）・ルール 7.3.0**。[ダウンロード](https://github.com/znbb2223/gitcg-tool/releases/tag/v0.11.180) ・ [開発引継ぎ](docs/HANDOFF-180.zh.md)。以下は上流プロジェクトの説明です。
+
 # 七聖召喚シミュレーター
 
 [中文版](./README.md)  | [English Version](./README.en.md) | [日本語版](./README.jp.md)

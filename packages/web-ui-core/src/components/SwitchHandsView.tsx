@@ -29,8 +29,9 @@ export function SwitchHandsView(props: SwitchHandsViewProps) {
       class="w-full h-full hidden data-[shown]:flex flex-col items-center justify-center select-none z-3 pointer-events-none min-w-0 min-h-0 "
       data-shown={props.shown}
     >
-      <h3 class="h-10 font-bold text-3xl text-white/80 mb-66 pointer-events-none">
+      <h3 class="phase-heading h-10 font-bold text-3xl text-white/80 mb-66 pointer-events-none">
         {t("view.replaceHandsTitle")}
+        <span class="hidden">{t("view.replaceHandsHint")}</span>
       </h3>
       <Button class="pointer-events-auto" onClick={props.onConfirm}>
         {t("view.confirmButton")}

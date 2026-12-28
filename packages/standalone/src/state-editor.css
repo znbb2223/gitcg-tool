@@ -1,5 +1,5 @@
 html, body, #root { height: 100%; margin: 0; }
-body { background: #16120d; color: #e8e6e1; font-family: system-ui, sans-serif; }
+body { background-color: var(--g-bg); color: var(--g-text); font-family: system-ui, sans-serif; }
 .state-editor-page {
   height: 100%;
   display: flex;
@@ -54,7 +54,7 @@ body { background: #16120d; color: #e8e6e1; font-family: system-ui, sans-serif; 
   padding: 18px;
   border-radius: 18px;
   border: 1px solid rgba(226, 185, 108, 0.35);
-  background: linear-gradient(180deg, #2e281f, #16120d);
+  background: linear-gradient(180deg, var(--g-panel-2), var(--g-bg));
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   color: #f4ecdd;
 }

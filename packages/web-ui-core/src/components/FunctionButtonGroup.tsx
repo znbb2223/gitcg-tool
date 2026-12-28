@@ -13,7 +13,7 @@
 //
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
-import { Show } from "solid-js";
+import { createSignal, Show, type ParentProps } from "solid-js";
 import VisibilityIcon from "../svg/VisibilityIcon.svg?fb";
 import HistoryIcon from "../svg/HistoryIcon.svg?fb";
 import FullScreen from "../svg/FullScreen.svg?fb";
@@ -44,9 +44,11 @@ export interface HistoryToggleButtonProps {
 }
 
 export function HistoryToggleButton(props: HistoryToggleButtonProps) {
+  const { t } = useUiContext();
   return (
     <button
       class="h-8 w-8 function-button"
+      aria-label={t("view.historyTitle")}
       onClick={() => {
         props.onClick?.();
       }}
@@ -62,9 +64,11 @@ export interface FullScreenToggleButtonProps {
 }
 
 export function FullScreenToggleButton(props: FullScreenToggleButtonProps) {
+  const { t } = useUiContext();
   return (
     <button
       class="h-8 w-8 function-button"
+      aria-label={t("view.toggleFullscreen")}
       onClick={() => {
         props.onClick?.();
       }}
@@ -81,6 +85,45 @@ export function FullScreenToggleButton(props: FullScreenToggleButtonProps) {
 
 export interface ExitButtonProps {
   onClick?: () => void;
+}
+
+// The standalone landscape skin groups these actions; other clients keep the inline buttons.
+export function BoardOptions(props: ParentProps) {
+  const { t } = useUiContext();
+  const [open, setOpen] = createSignal(false);
+  return (
+    <div
+      class="board-options contents"
+      data-open={open() ? "yes" : "no"}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open()) {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <Show when={open()}>
+        <div class="options-dismiss hidden" onClick={() => setOpen(false)} />
+      </Show>
+      <button
+        class="options-toggle hidden"
+        aria-expanded={open() ? "true" : "false"}
+        aria-label={t("view.boardOptions")}
+        onClick={() => setOpen(!open())}
+      >
+        <svg viewBox="0 0 24 24" width="70%" height="70%" aria-hidden="true">
+          <g fill="currentColor">
+            <path fill-rule="evenodd" d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8" />
+            <path d="M10 1h4l1 4H9zM10 23h4l1-4H9zM1 10v4l4 1V9zM23 10v4l-4 1V9z" />
+            <path transform="rotate(45 12 12)" d="M10 1h4l1 4H9zM10 23h4l1-4H9zM1 10v4l4 1V9zM23 10v4l-4 1V9z" />
+          </g>
+        </svg>
+      </button>
+      <div class="options-list contents" onClick={() => setOpen(false)}>
+        {props.children}
+      </div>
+    </div>
+  );
 }
 
 export function ExitButton(props: ExitButtonProps) {

@@ -7,11 +7,11 @@
 ## 权限
 
 `AndroidManifest.xml` 中没有任何 `<uses-permission>`。
-没有网络权限，应用在系统层面就不可能发起网络请求。
+未声明 INTERNET。壳仅接管指定本地 host；外部地址返回 null 并非主动拦截一切。不要给未来构建随意增加联网权限。
 
 ## 数据存在哪
 
-所有数据都在**本机**，浏览器 localStorage（origin 固定 `http://127.0.0.1:8765`）：
+主要用户数据位于本机 WebView localStorage（origin 固定 `http://127.0.0.1:8765`）。另有 sessionStorage、宿主方向偏好、缓存日志与用户导出的文件：
 
 | key | 内容 |
 |---|---|
@@ -29,8 +29,7 @@
 
 完整清单与逐项说明见 [docs/SETTINGS.zh.md](docs/SETTINGS.zh.md) 与 [docs/DATA.zh.md](docs/DATA.zh.md)。
 
-清除方式：系统设置 → 应用 → 七圣召唤工具 → 存储 → 清除数据。
-（会一并清掉设置、收藏与导入的经验。）
+清除应用数据或卸载前分别导出两类备份。应用内清理日志只针对缓存目录；下载目录中的导出物仍需自行管理。
 
 ## 资源加载
 

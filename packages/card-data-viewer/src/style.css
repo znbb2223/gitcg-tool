@@ -29,6 +29,10 @@
   --skill-icon-color: #713f12;
   --id-color: #ca8a04;
 
+  .viewer-info, .portrait-stats, .expanded-skill-type {
+    display: none;
+  }
+
   &:where([data-light], [data-light] *) {
     --panel-background-color: #f7f7eb;
     --panel-border-color: #b4967e;

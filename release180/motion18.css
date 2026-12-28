@@ -1,0 +1,6 @@
+/* AG1 #44: only interpolate existing support transforms. Do not change game timers. */
+@media (min-aspect-ratio: 2218/1000) and (max-aspect-ratio: 2227/1000) and (prefers-reduced-motion: no-preference) {
+  .entity[data-entity-zone="support"]:not([data-disposing]):not([data-entering]) {
+    transition: transform 270ms linear(0, .384 6.3%, .562 16%, .671 26.5%, .753 34.8%, .829 43.3%, .884 53.2%, .925 63%, .952 72%, .979 81.5%, .993 91.5%, 1), box-shadow 150ms ease;
+  }
+}

@@ -28,7 +28,7 @@ export function Tags(props: TagProps) {
       <For each={props.tags}>
         {(tag) => (
           <Show when={typeTagText(tag, t)}>
-            {(tagText) => <li class="card-tag">{tagText()}</li>}
+            {(tagText) => <li class="card-tag" data-tag={tag} title={tagText()}>{tagText()}</li>}
           </Show>
         )}
       </For>

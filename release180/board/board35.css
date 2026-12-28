@@ -1,0 +1,39 @@
+@media (orientation:landscape){
+body.game-active[data-game-layout=anchor] .gi-stage .gi-tcg-chessboard-new[data-board-view]{
+ & .exchange34 :is(.back34,.still34){height:auto;aspect-ratio:7/12}
+ & .exchange34 strong{top:calc(50% - 8.3rem)}
+ & .exchange34 .wait34{top:calc(50% + 7.1rem)}
+ & .chessboard-bg-container{overflow:hidden}
+ & .chessboard-bg-container>img{width:100%;height:100%;object-position:50% 50%}
+ &[data-hand-expanded=yes] .player-banner:not([data-opp]) .player-ribbon{visibility:hidden;pointer-events:none}
+ & .board-controls{right:3.85rem}
+ & .board-controls .function-button{min-width:2.45rem;min-height:2.45rem}
+ & .history-panel-bg{margin-right:1rem}
+ & .history-detail{margin-right:21.45rem}
+}
+}
+@media (orientation:landscape) and (max-aspect-ratio:18/9){
+body.game-active[data-game-layout=anchor] .gi-stage .gi-tcg-chessboard-new[data-board-view]{
+ & .player-skills{translate:-3.75rem -1.15rem}
+ & .board-controls{right:2.85rem}
+ & .player-banner .player-ribbon{translate:-1.6rem 0}
+ & .dice-bar-my{translate:-1.1rem -.15rem}
+ & .current-turn-hint{translate:0 2.45rem}
+ & .reroll-view>button{scale:1}
+ & .history-panel-bg{margin-right:0}
+ & .history-detail{margin-right:20.55rem}
+}
+}
+@media (orientation:landscape) and (max-aspect-ratio:17/10){
+body.game-active[data-game-layout=anchor] .gi-stage .gi-tcg-chessboard-new[data-board-view]{
+ & .board-controls{right:2.1rem;gap:1.04rem}
+ & .board-controls button{scale:1.1}
+ & .player-skills{translate:-2.7rem -1.5rem}
+ & .dice-bar-my{translate:-.65rem .32rem}
+ & .player-ribbon{transform-origin:left center;scale:1.055}
+ & .reroll-view .phase-heading{top:12%}
+ & .history-panel-bg{width:21rem}
+ & .history-detail{margin-right:21.55rem;width:25rem}
+ & .chessboard-bg-container>img{min-width:100%;min-height:100%}
+}
+}

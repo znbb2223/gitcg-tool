@@ -78,6 +78,16 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_FILE = 1001;
     private WebView webView;
     private android.widget.FrameLayout rootView;
+    private boolean clearMargins38;
+    private void updateTableMargins(boolean clear) {
+        if (rootView == null || webView == null || clearMargins38 == clear) return;
+        clearMargins38 = clear;
+        int color = clear ? Color.TRANSPARENT : Color.parseColor("#17140f");
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(color));
+        rootView.setBackgroundColor(color);
+        webView.setBackgroundColor(color);
+    }
+
     private ValueCallback<Uri[]> filePathCallback;
     /** 主体方向：工具页面的横竖屏偏好（模拟器永远横屏），由网页桥写回并在冷启动时恢复 */
     private String mainOrientation = "portrait";
@@ -124,6 +134,15 @@ public class MainActivity extends Activity {
 
         // 模拟器点「开始对局」时调用实现系统级横屏；工具页用它切换主体方向并持久化
         webView.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void clearTableMargins(boolean clear) {
+                runOnUiThread(() -> {
+                    if (webView == null || isFinishing()) return;
+                    String url = webView.getUrl();
+                    if (!clear || (url != null && url.startsWith(APP_ORIGIN + "/"))) updateTableMargins(clear);
+                });
+            }
+
             @JavascriptInterface
             public void setOrientation(String mode) {
                 runOnUiThread(() -> {
@@ -287,7 +306,15 @@ public class MainActivity extends Activity {
         // 资源拦截：全部页面/数据/图片从内置 assets 读出，不发任何真实网络请求。
         // origin 沿用 http://127.0.0.1:8765 是为了保住用户的 localStorage（按 origin 存）。
         // 唯一一个 WebViewClient：资源拦截 + 页面完成回调（两个客户端后者会覆盖前者）
+        final int engine = browserMajor(settings.getUserAgentString());
         webView.setWebViewClient(new WebViewClient() {
+            // Image index is immutable and shared by all WebView background requests.
+            private volatile ImageIndex images;
+            private synchronized ImageIndex loadIndex() throws IOException {
+                if (images == null) images = new ImageIndex(getAssets().open("images44.idx"));
+                return images;
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -300,8 +327,12 @@ public class MainActivity extends Activity {
                 if (path == null || path.isEmpty() || path.equals("/")) {
                     path = "/index.html";
                 }
-                String assetPath = "web" + path;
+                String assetPath = localAsset(engine, "/app.html".equals(path) ? "/index.html" : path);
                 try {
+                    if (path.endsWith(".webp")) {
+                        ImageIndex index = images;
+                        assetPath = (index == null ? loadIndex() : index).resolve(assetPath);
+                    }
                     InputStream in = getAssets().open(assetPath);
                     Map<String, String> headers = new HashMap<>();
                     headers.put("Cache-Control", "no-store");
@@ -309,7 +340,7 @@ public class MainActivity extends Activity {
                 } catch (IOException e) {
                     // 路径兜底：单页应用的任何路径都回首页
                     try {
-                        InputStream in = getAssets().open("web/index.html");
+                        InputStream in = getAssets().open(localAsset(engine, "/index.html"));
                         Map<String, String> headers = new HashMap<>();
                         headers.put("Cache-Control", "no-store");
                         return new WebResourceResponse("text/html", "UTF-8", 200, "OK", headers, in);
@@ -321,6 +352,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (!url.contains("/app.html") && !url.contains("/index.html")) updateTableMargins(false);
                 applyOrientation(url.contains("/app.html") ? "landscape" : mainOrientation);
             }
         });
@@ -621,5 +653,35 @@ public class MainActivity extends Activity {
             webView.destroy();
         }
         super.onDestroy();
+    }
+    // Parse the installed browser engine once, not the Android API level.
+    static int browserMajor(String ua) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:Chrome|Chromium)/([0-9]{1,4})\\.").matcher(ua == null ? "" : ua);
+        return m.find() ? Integer.parseInt(m.group(1)) : 83;
+    }
+
+    static String localAsset(int version, String path) {
+        // Worker chunks contain native `using` declarations even though the
+        // main application has already lowered them. They need their own gate.
+        if (version < 141 && path.startsWith("/assets/") && path.contains(".worker-") && path.endsWith(".js")) return "js83" + path;
+        if (version < 133) {
+            if (path.startsWith("/assets/") && path.endsWith(".js")) {
+                if (version < 94) return "js83" + path;
+                if (version < 105 && path.equals("/assets/App-CFd_X-YR.js")) return "css83" + path;
+                switch (path) {
+                    case "/assets/aisettings-CrXN48vO.js":
+                    case "/assets/deckbuilder-Bmv4-3rY.js":
+                    case "/assets/decklibrary-CnCsR-yZ.js":
+                    case "/assets/hub-BVWbxwnC.js":
+                    case "/assets/lab-CAukpn0F.js":
+                    case "/assets/main-Che_BfWE.js":
+                    case "/assets/stateeditor-B9XIJo4M.js":
+                        return "js94" + path;
+                }
+            }
+            if (version < 120 && path.endsWith(".css")) return (version < 105 ? "css83" : "css105") + path;
+            if (version < 105 && path.endsWith(".html")) return "css83" + path;
+        }
+        return "web" + path;
     }
 }

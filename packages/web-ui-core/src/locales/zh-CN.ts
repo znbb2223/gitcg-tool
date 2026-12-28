@@ -46,9 +46,6 @@ export default {
     tuneToDice: "调和为{{diceType}}骰",
 
     chooseSupportToDispose: "支援区已满，需先选择一张支援牌弃置",
-    // chooseEquipmentToReplace: "已有同类装备，打出后将覆盖原有装备",
-    // failToCreateSummon: "召唤物区已满，无法创建更多召唤物",
-    // refreshSummon: "召唤物已存在，再次创建可刷新可用次数",
 
     applyToTarget: "对所选目标生效",
 
@@ -88,6 +85,9 @@ export default {
   },
   bottom: {
     invalidatedCardEffectHint: "此牌效果将被无效",
+    failToCreateSummon: "召唤物区已满，无法创建更多召唤物",
+    replaceEquipment: "已有同类装备，打出后将覆盖原有装备",
+    refreshSummon: "召唤物已存在，再次创建可刷新可用次数",
     fastAction: "快速行动",
   },
   capsule: {
@@ -256,7 +256,14 @@ export default {
     declaredEndStatus: "已宣布结束",
   },
   view: {
-    replaceHandsTitle: "替换手牌",
+    replaceHandsTitle: "初始手牌",
+    historyTitle: "牌局记录",
+    boardOptions: "对局选项",
+    toggleFullscreen: "切换全屏",
+    deployCharacter: "出战角色",
+    closeHistory: "关闭牌局记录",
+    replaceHandsHint: "请选择要替换的手牌",
+    rerollDiceHint: "请选择要重投的骰子",
     rerollDiceTitle: "重投骰子",
     chooseCard: "挑选卡牌",
     selectOption: "选择选项",

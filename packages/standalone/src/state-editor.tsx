@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onSettled } from "solid-js";
+import { For, Show, createSignal, onSettled, untrack } from "solid-js";
 import { render } from "@solidjs/web";
 import {
   AURA_OPTIONS,
@@ -8,6 +8,9 @@ import {
   validateGameState,
 } from "@gi-tcg/state-editor";
 import {
+  CURRENT_VERSION,
+  VERSIONS,
+  type Version,
   Game,
   deserializeGameStateLog,
   serializeGameStateLog,
@@ -109,7 +112,7 @@ function randomizeState(state: GameState) {
 }
 
 /** 随机生成一套合法局面（校验不过就重来，最多 6 次） */
-export async function createRandomState(version = "v7.2.0"): Promise<GameState> {
+export async function createRandomState(version: Version = CURRENT_VERSION): Promise<GameState> {
   const pool = await loadDeckPool();
   const data = getData(version as never);
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -140,12 +143,12 @@ export async function createRandomState(version = "v7.2.0"): Promise<GameState> 
   });
 }
 
-function exportState(state: GameState) {
+function exportState(state: GameState, version: Version) {
   // 用引擎自己的序列化（保留 Map / 符号），以后导入时能直接 deserialize
   const text = JSON.stringify(
     {
       kind: "gi-tcg-board-snapshot",
-      version: "v7.2.0",
+      version,
       snapshot: serializeGameStateLog([{ state, canResume: true }]),
     },
     null,
@@ -182,6 +185,7 @@ const PHASE_TEXT: Record<string, string> = {
 };
 
 function StateEditorPage() {
+  let rulesVersion: Version = CURRENT_VERSION;
   const [draft, setDraft] = createSignal<GameState | null>(null);
   const [playMode, setPlayMode] = createSignal<PlayMode>("ai");
   // 每次进入都随机生成一套合法局面；「重新随机」可换一副
@@ -196,6 +200,7 @@ function StateEditorPage() {
         DRAFT_KEY,
         JSON.stringify({
           mode: playMode(),
+          version: rulesVersion,
           log: serializeGameStateLog([{ state, canResume: true }]),
         }),
       );
@@ -209,12 +214,13 @@ function StateEditorPage() {
       if (!raw) {
         return null;
       }
-      const parsed = JSON.parse(raw) as { mode?: PlayMode; log?: unknown };
+      const parsed = JSON.parse(raw) as { mode?: PlayMode; log?: unknown; version?: Version };
       if (parsed.mode) {
         setPlayMode(parsed.mode);
       }
+      rulesVersion = VERSIONS.find((v) => v === parsed.version) ?? "v7.2.0";
       const entries = deserializeGameStateLog(
-        getData("v7.2.0" as never),
+        getData(rulesVersion),
         parsed.log as never,
       );
       return entries[0]?.state ?? null;
@@ -224,7 +230,7 @@ function StateEditorPage() {
   };
 
   // 系统返回键：完成页 → 回摆盘器首页（清草稿，不重新随机）；首页 → 交给系统（回工具首页）
-  (window as { __dshBack?: () => string }).__dshBack = () => {
+  (window as { __dshBack?: () => string }).__dshBack = () => untrack(() => {
     if (draft()) {
       try {
         sessionStorage.removeItem(DRAFT_KEY);
@@ -235,9 +241,10 @@ function StateEditorPage() {
       return "handled";
     }
     return "back";
-  };
+  });
 
   const reroll = async () => {
+    rulesVersion = CURRENT_VERSION;
     setSeeding(true);
     setDraft(null);
     try {
@@ -262,6 +269,7 @@ function StateEditorPage() {
     }
     setDraft(null);
     setPlayMode("ai");
+    rulesVersion = CURRENT_VERSION;
     setSeeding(true);
     const base = await createRandomState();
     // 最干净的状态：没有手牌/牌库/骰子/角色/召唤物/支援/状态，回合与阶段回到初始
@@ -303,19 +311,22 @@ function StateEditorPage() {
     try {
       const parsed = JSON.parse(await file.text()) as {
         kind?: string;
+        version?: string;
         snapshot?: unknown;
       };
       if (parsed.kind !== "gi-tcg-board-snapshot" || !parsed.snapshot) {
         throw new Error("不是摆盘快照文件");
       }
+      const version = VERSIONS.find((v) => v === parsed.version) ?? CURRENT_VERSION;
       const entries = deserializeGameStateLog(
-        getData("v7.2.0" as never),
+        getData(version),
         parsed.snapshot as never,
       );
       const state = entries[0]?.state;
       if (!state) {
         throw new Error("快照里没有局面");
       }
+      rulesVersion = version;
       setInitial(state);
       setDraft(state);
       persistDraft(state);
@@ -327,7 +338,7 @@ function StateEditorPage() {
     }
   };
 
-  onSettled(async () => {
+  const initializeEditor = async () => {
     // 先准备好牌库/角色资源：否则角色选择器只有 ID、没有名字和头像
     try {
       await DEFAULT_ASSETS_MANAGER.getDeckData();
@@ -351,14 +362,15 @@ function StateEditorPage() {
       return;
     }
     void reroll();
-  });
+  };
+  onSettled(() => void initializeEditor());
 
   const summary = () => {
     const state = draft();
     if (!state) {
       return "";
     }
-    const [me, opp] = state.players;
+    const [opp, me] = state.players;
     return `第 ${state.roundNumber} 回合 · ${PHASE_TEXT[state.phase] ?? state.phase} · 我方 ${me.hands.length} 手牌 / ${me.pile.length} 牌库 · 对手 ${opp.hands.length} / ${opp.pile.length}`;
   };
 
@@ -373,6 +385,7 @@ function StateEditorPage() {
         "gi-tcg-start-snapshot",
         JSON.stringify({
           mode: playMode(),
+          version: rulesVersion,
           log: serializeGameStateLog([{ state, canResume: true }]),
         }),
       );
@@ -454,7 +467,12 @@ function StateEditorPage() {
               <button type="button" onClick={() => setDraft(null)}>
                 继续编辑
               </button>
-              <button type="button" onClick={() => exportState(draft())}>
+              <button type="button" onClick={() => {
+                const state = draft();
+                if (state) {
+                  exportState(state, rulesVersion);
+                }
+              }}>
                 保存快照
               </button>
               <button type="button" class="primary" onClick={startGame}>

@@ -40,9 +40,10 @@ interface OpponentStat {
   index: number;
   games: number;
   opponentWins: number;
+  draws: number;
 }
 
-interface DoneMessage extends ProgressMessage {
+interface DoneMessage extends Omit<ProgressMessage, "type"> {
   type: "done";
   stopped: boolean;
   opponentStats: OpponentStat[];
@@ -78,7 +79,7 @@ self.addEventListener("message", async (event: MessageEvent<StartMessage>) => {
     if (!opponent) {
       break;
     }
-    const stat = opponentStats.get(opponentIndex) ?? { index: opponentIndex, games: 0, opponentWins: 0 };
+    const stat = opponentStats.get(opponentIndex) ?? { index: opponentIndex, games: 0, opponentWins: 0, draws: 0 };
     const seed = 500000 + Math.floor(Math.random() * 900000);
     try {
       if (message.method === "fast") {
@@ -95,6 +96,7 @@ self.addEventListener("message", async (event: MessageEvent<StartMessage>) => {
           stat.opponentWins += 1;
         } else {
           draws++;
+          stat.draws += 1;
         }
         opponentStats.set(opponentIndex, stat);
         // 快速自对弈也要逐局上报进度，日志才能像深度强化一样实时更新
@@ -147,6 +149,7 @@ self.addEventListener("message", async (event: MessageEvent<StartMessage>) => {
         stat.opponentWins += 1;
       } else {
         draws++;
+        stat.draws += 1;
       }
       opponentStats.set(opponentIndex, stat);
     } catch {

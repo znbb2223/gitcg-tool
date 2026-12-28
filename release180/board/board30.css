@@ -1,0 +1,7 @@
+/* Keep the waiting glyph mounted across action-state changes. */
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .declare-end-marker .round-number::before {
+ content:'';display:block;width:1.12rem;height:1.12rem;
+ background:center/contain no-repeat url('/end24.svg');opacity:.8;
+ pointer-events:none;transform:translateZ(0);
+}
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .declare-end-marker .round-number[data-button]::before {opacity:0}

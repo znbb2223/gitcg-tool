@@ -59,10 +59,13 @@ function MessageBox(props: MessageBoxProps) {
   return (
     <dialog
       ref={props.ref}
+      data-concede={props.question === t("ui.confirmGiveUpGame") ? "yes" : "no"}
+      onCancel={(event) => { event.preventDefault(); props.onCancel(); }}
       class="bg-#ebdab7 pt-8 rounded-xl w-96 h-48 border-#735a3f border-2 select-none"
     >
+      <strong class="quit-title">{t("ui.giveUpGame")}</strong>
       <p class="h-24 text-6 font-bold text-center">
-        {props.question}
+        {props.question === "确定放弃对局吗？" ? "确定要放弃当前对局吗？" : props.question}
       </p>
       <div class="flex justify-evenly">
         <button
@@ -75,7 +78,7 @@ function MessageBox(props: MessageBoxProps) {
           class="px-3 py-1 w-36 font-bold font-size-5 color-black bg-#e9e2d3 rounded-full border-#735a3f b-2 hover:bg-#e9e2d3 hover:shadow-[inset_0_0_16px_rgba(255,255,255,1)] hover:border-white"
           onClick={() => props.onConfirm()}
         >
-          {t("ui.buttonConfirm")}
+          {t("ui.buttonConfirm") === "确定" ? "确认" : t("ui.buttonConfirm")}
         </button>
       </div>
     </dialog>

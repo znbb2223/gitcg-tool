@@ -135,7 +135,8 @@ const renderHistoryChild = async (
   const variableNameText = async (id: number, name: string) => {
     const manager = assetsManager();
     const data = await manager.getData(id);
-    const tokenName = "shownTokenName" in data ? data.shownTokenName : name;
+    const label = "shownTokenName" in data ? data.shownTokenName?.trim() : null;
+    const tokenName = label || (id === 122041 ? "吞噬计数" : "计数");
     return `<tooltip title="${name}">${tokenName}</tooltip>`;
   };
 
@@ -1464,17 +1465,38 @@ export interface HistoryCardProps {
 }
 
 export function HistoryCard(props: HistoryCardProps) {
+  const lookup = (globalThis as {
+    __GI_HISTORY_FACE__?: (id: number) => string | undefined;
+  }).__GI_HISTORY_FACE__;
+  const { assetsManager } = useUiContext();
+  const [failed, setFailed] = createSignal<string>();
+  const portrait = createMemo(() => {
+    const url = props.definitionId && lookup?.(props.definitionId);
+    return url && url !== failed() ? url : undefined;
+  });
   return (
     <Show
       when={!!props.definitionId}
       fallback={<CardbackNormal class={props.class} />}
     >
       <>
-        <Image
-          class={["text-0", props.class]}
-          imageId={props.definitionId as number}
-          fallback="card"
-        />
+        <Show when={portrait()} fallback={
+          <Image
+            class={["text-0", props.class]}
+            imageId={props.definitionId as number}
+            fallback="card"
+          />
+        }>
+          {(url) => (
+            <img
+              class={["history-face text-0 object-cover", props.class]}
+              alt={assetsManager().getNameSync(props.definitionId as number) ?? ""}
+              draggable="false"
+              src={url()}
+              onError={(event) => setFailed(event.currentTarget.getAttribute("src") ?? "")}
+            />
+          )}
+        </Show>
         <CardFrameNormal class={["pointer-events-none", props.class]} />
       </>
     </Show>
@@ -1876,7 +1898,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
     () => props.history.at(-1),
     () => {
       if (keepScrollingBottom()) {
-        scrollToBottom("smooth");
+        scrollToBottom("instant");
       }
     },
   );
@@ -1884,7 +1906,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
   return (
     <WhoContext value={who}>
       <div
-        class="w-full h-full bg-black/50 z-50"
+        class="history-backdrop w-full h-full bg-black/50 z-50"
         onClick={() => {
           if (selectedBlock()) {
             setSelectedBlock(null);
@@ -1894,6 +1916,14 @@ export function HistoryPanel(props: HistoryPanelProps) {
         }}
       />
       <div class="justify-self-end z-50 w-70 h-full pt-12 pb-5 relative select-none min-h-0 touch-pan history-panel-bg">
+        <div class="history-heading absolute top-0 left-0 w-full h-12 px-4 flex items-center justify-between text-#e6cf9c font-bold">
+          {useUiContext().t("view.historyTitle")}
+          <button
+            class="rounded-full w-8 h-8 bg-#e9e2d3 text-#303643 text-6 leading-none"
+            aria-label={useUiContext().t("view.closeHistory")}
+            onClick={() => props.onBackdropClick()}
+          >×</button>
+        </div>
         <div
           class="w-full h-full flex flex-col space-y-1.5 overflow-y-scroll pl-2 history-scrollbar"
           ref={scrollRef}
@@ -1943,7 +1973,7 @@ function HistoryBlockDetailPanel(props: {
   const renderBlock = createMemo(() => renderHistoryBlock(props.block));
   return (
     <div
-      class={`justify-self-end mr-71 z-60 w-90 select-none
+      class={`history-detail justify-self-end mr-71 z-60 w-90 select-none
         p-3 pr-1 bg-#2f333b/98 b-#404a56 b-1 rounded`}
       onClick={(e) => e.stopPropagation()}
     >

@@ -25,14 +25,15 @@ import {
   PbHealKind,
   PbModifyDirection,
   PbMoveEntityReason,
+  PbPreviewHintType,
   PbReactionType,
   PlayCardAction,
   Reaction,
   UseSkillAction,
   type Action,
-  type PbDiceRequirement,
   type PbDiceType,
   type PreviewData,
+  type ReadonlyDiceRequirement,
   type SwitchActiveAction,
 } from "@gi-tcg/typings";
 import type { DicePanelState } from "./components/DicePanel";
@@ -155,6 +156,8 @@ export interface ClickDeclareEndActionStep {
 export interface ClickConfirmButtonActionStep {
   readonly type: "clickConfirmButton";
   readonly confirmText: string;
+  readonly elementalTuning?: boolean;
+  readonly tuningTarget?: DiceType;
 }
 
 export const CANCEL_ACTION_STEP = {
@@ -192,9 +195,9 @@ type StepActionFunction = (
 ) => StepActionResult;
 
 export interface RealCosts {
-  cards: Map<number, PbDiceRequirement[]>;
-  skills: Map<number, PbDiceRequirement[]>;
-  switchActive: Map<number, PbDiceRequirement[]>;
+  cards: Map<number, ReadonlyDiceRequirement>;
+  skills: Map<number, ReadonlyDiceRequirement>;
+  switchActive: Map<number, ReadonlyDiceRequirement>;
 }
 
 export interface PreviewingCharacterInfo {
@@ -458,9 +461,23 @@ const bottomHintOfAction = (
   const result = {
     ...EMPTY_BOTTOM_HINT,
   };
+  const hasPreviewHint = (type: PbPreviewHintType) =>
+    action.preview.some(
+      ({ mutation }) =>
+        mutation?.$case === "previewHint" && mutation.value.type === type,
+    );
   if ("willBeEffectless" in action.value && action.value.willBeEffectless) {
     result.bottomHintType = "danger";
     result.bottomHintText = t("bottom.invalidatedCardEffectHint");
+  } else if (hasPreviewHint(PbPreviewHintType.SUMMON_ZONE_FULL)) {
+    result.bottomHintType = "normal";
+    result.bottomHintText = t("bottom.failToCreateSummon");
+  } else if (hasPreviewHint(PbPreviewHintType.REPLACE_EQUIPMENT)) {
+    result.bottomHintType = "normal";
+    result.bottomHintText = t("bottom.replaceEquipment");
+  } else if (hasPreviewHint(PbPreviewHintType.REFRESH_SUMMON)) {
+    result.bottomHintType = "normal";
+    result.bottomHintText = t("bottom.refreshSummon");
   } else if (action.action?.$case !== "playCard" && action.isFast) {
     // 打出手牌不显示“快速行动”
     result.bottomHintType = "normal";
@@ -560,24 +577,27 @@ interface CreatePlayCardActionStateContext extends ActionContextBase {
 }
 
 function diceReqText(
-  diceReq: Map<DiceType, number>,
+  diceReq: ReadonlyDiceRequirement,
   ctx: { assetsManager: AssetsManager; t: Translator },
 ) {
-  if ([...diceReq].reduce((acc, [k, v]) => acc + v, 0) === 0) {
+  if ([...diceReq].reduce((acc, [, v]) => acc + v, 0) === 0) {
     return ctx.t("action.payCostNoDice");
   }
-  const diceText = Array.from(diceReq.entries()).map(([type, count]) => {
-    const typeText =
-      type === DiceType.Aligned && count === 1
-        ? ctx.t("action.Elemental")
-        : getDiceText(type, ctx.t);
-    const color =
-      type >= 1 && type <= 7 ? `color="var(--c-${DICE_COLOR[type]})"` : "";
-    return ctx.t("action.payCostSingle", {
-      count,
-      diceType: `<font ${color}>${typeText}</font>`,
-    });
-  });
+  const diceText = diceReq
+    .entries()
+    .map(([type, count]) => {
+      const typeText =
+        type === DiceType.Aligned && count === 1
+          ? ctx.t("action.Elemental")
+          : getDiceText(type, ctx.t);
+      const color =
+        type >= 1 && type <= 7 ? `color="var(--c-${DICE_COLOR[type]})"` : "";
+      return ctx.t("action.payCostSingle", {
+        count,
+        diceType: `<font ${color}>${typeText}</font>`,
+      });
+    })
+    .toArray();
   return ctx.t("action.payCost", {
     cost: diceText.join(ctx.t("action.payCostAndSeparator")),
   });
@@ -627,10 +647,11 @@ function createPlayCardActionState(
     return;
   }
   const previewData = parsePreviewData(ctx.action.preview);
+  const bottomHint = bottomHintOfAction(ctx.action, ctx.t);
   if (
     ctx.action.autoSelectedDice.length === 0 &&
     previewData.characters.size === 0 &&
-    !ctx.action.value.willBeEffectless
+    bottomHint.bottomHintType === "none"
   ) {
     // 无费无预览时，直接提交
     ctx.cardSingleSteps.set(ENTER_STEP, () => ({
@@ -658,7 +679,7 @@ function createPlayCardActionState(
         ctx.assetsManager.getNameSync(ctx.action.value.cardDefinitionId) ??
         "???",
     }),
-    ...bottomHintOfAction(ctx.action, ctx.t),
+    ...bottomHint,
     dicePanel: ctx.action.autoSelectedDice.length > 0 ? "visible" : "hidden",
     autoSelectedDice: ctx.action.autoSelectedDice as DiceType[],
     maxSelectedDiceCount: ctx.action.autoSelectedDice.length,
@@ -668,11 +689,7 @@ function createPlayCardActionState(
       if (step === CANCEL_ACTION_STEP) {
         return { type: "newState", newState: root };
       } else if (step === CONFIRM_BUTTON_STEP) {
-        const diceReq = new Map(
-          root.realCosts.cards
-            .get(id)!
-            .map(({ type, count }) => [type as DiceType, count]),
-        );
+        const diceReq = new Map(root.realCosts.cards.get(id)!);
         if (checkDice(diceReq, dice)) {
           return {
             type: "actionCommitted",
@@ -973,11 +990,7 @@ function createUseSkillActionState(
       if (step === CANCEL_ACTION_STEP) {
         return { type: "newState", newState: root };
       } else if (step === CONFIRM_TARGET_STEP || step === CONFIRM_BUTTON_STEP) {
-        const diceReq = new Map(
-          root.realCosts.skills
-            .get(id)!
-            .map(({ type, count }) => [type as DiceType, count]),
-        );
+        const diceReq = new Map(root.realCosts.skills.get(id)!);
         if (ok && checkDice(diceReq, dice)) {
           return {
             type: "actionCommitted",
@@ -1016,6 +1029,8 @@ function createElementalTuningActionState(
   const CONFIRM_BUTTON_ACTION: ClickConfirmButtonActionStep = {
     type: "clickConfirmButton",
     confirmText: ctx.t("action.confirmButtonElementalTuning"),
+    elementalTuning: true,
+    tuningTarget: ctx.action.value.targetDice as DiceType,
   };
   const targetDice = ctx.action.value.targetDice as DiceType;
   const disabledDiceTypes = ctx.action.value.allowTuningAnyDice
@@ -1132,12 +1147,9 @@ function createSwitchActiveActionState(
         step === INNER_SWITCH_ACTIVE_BUTTON ||
         step === CONFIRM_CLICK_ACTION
       ) {
-        const realCost = root.realCosts.switchActive.get(
+        const diceReq = root.realCosts.switchActive.get(
           ctx.action.value.characterId,
         )!;
-        const diceReq = new Map(
-          realCost.map(({ type, count }) => [type as DiceType, count]),
-        );
         if (ok && checkDice(diceReq, dice)) {
           return {
             type: "actionCommitted",
@@ -1257,10 +1269,13 @@ export function createActionState(
   const switchActiveOuterStates = new Map<ClickEntityActionStep, ActionState>();
   for (let i = 0; i < actions.length; i++) {
     const { action, requiredCost, validity, preview } = actions[i];
+    const costMap = new Map<DiceType, number>(
+      requiredCost.map(({ type, count }) => [type as DiceType, count]),
+    );
     const equipMap = extractEquipInfoFromPreview(preview);
     switch (action?.$case) {
       case "useSkill": {
-        realCosts.skills.set(action.value.skillDefinitionId, requiredCost);
+        realCosts.skills.set(action.value.skillDefinitionId, costMap);
         createUseSkillActionState(root, {
           assetsManager,
           equipMap,
@@ -1273,7 +1288,7 @@ export function createActionState(
         break;
       }
       case "playCard": {
-        realCosts.cards.set(action.value.cardId, requiredCost);
+        realCosts.cards.set(action.value.cardId, costMap);
         createPlayCardActionState(root, {
           assetsManager,
           equipMap,
@@ -1286,7 +1301,7 @@ export function createActionState(
         break;
       }
       case "switchActive": {
-        realCosts.switchActive.set(action.value.characterId, requiredCost);
+        realCosts.switchActive.set(action.value.characterId, costMap);
         createSwitchActiveActionState(root, {
           assetsManager,
           equipMap,

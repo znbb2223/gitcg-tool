@@ -71,6 +71,7 @@ export function NotificationBox(props: NotificationBoxProps) {
   return (
     <div
       class="place-self-center mb-69 min-h-15 w-64 rounded-lg b-2 flex select-none notification-box"
+      data-switch={props.data.type === "switchActive" && props.data.skillType !== "overloaded" ? "yes" : "no"}
       data-opp={props.opp}
       style={{
         "--enter-offset": props.opp ? "2rem" : "-2rem",

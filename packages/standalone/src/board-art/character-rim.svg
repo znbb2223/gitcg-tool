@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 360" fill="none">
+  <defs>
+    <linearGradient id="edge" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#977039"/><stop offset=".2" stop-color="#fce7a0"/>
+      <stop offset=".4" stop-color="#c69947"/><stop offset=".67" stop-color="#fff3ae"/>
+      <stop offset=".91" stop-color="#cf963b"/><stop offset="1" stop-color="#fff2b0"/>
+    </linearGradient>
+    <g id="tip">
+      <path d="M3 31V10Q3 3 10 3H31L21 7 17 12 12 12 12 17 7 21Z" fill="url(#edge)"/>
+      <path d="m6 6 6 2-4 4zM7 17l2-5 2 3zM17 7l-5 2 3 2z" fill="#7e532c"/>
+      <path d="m16 16 4-1-3 3-1 4-1-4-4-1z" fill="#fff5bc"/>
+    </g>
+  </defs>
+  <rect x="3" y="3" width="204" height="354" rx="9" stroke="#78552c" stroke-width="6"/>
+  <rect x="3.5" y="3.5" width="203" height="353" rx="8.5" stroke="url(#edge)" stroke-width="4.5"/>
+  <rect x="5.8" y="5.8" width="198.4" height="348.4" rx="7" stroke="#fff1b5" stroke-opacity=".58"/>
+  <use href="#tip"/><use href="#tip" transform="translate(210 0) scale(-1 1)"/>
+  <use href="#tip" transform="translate(0 360) scale(1 -1)"/><use href="#tip" transform="translate(210 360) scale(-1 -1)"/>
+</svg>

@@ -454,7 +454,15 @@
   }
 
   /* DicePanel */
-  .dice-shadow:not([data-wrapped]) {
+  .dice-total {
+    background: radial-gradient(circle at 35% 30%, #fff3d1, #e3c27a 55%, #9a7a3a);
+    box-shadow: 0 1px 3px #0006;
+  }
+  .dice-panel {
+    width: 10.5rem;
+    max-width: 10.5rem;
+  }
+  .dice-shadow:not([data-wrapped]):where([data-has-opp-chessboard] *, .dice-bar-my) {
     background-color: #443322aa;
     border-radius: 9999px;
     box-shadow: 0 0 4px 4px #443322aa;
@@ -776,9 +784,17 @@
 
   /* Merge Chessboard */
   &[data-has-opp-chessboard] {
-    .dice-bar-my {
-      margin-right: 3.5rem;
+    .dice-bar-my,
+    .dice-bar-opp {
       margin-top: 8.5rem;
+    }
+
+    .dice-bar-my {
+      margin-right: 1.25rem;
+    }
+
+    .dice-bar-opp {
+      margin-right: 3.5rem;
     }
 
     .dice-panel {

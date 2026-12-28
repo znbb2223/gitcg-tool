@@ -1,0 +1,18 @@
+/* The fixed 1280 x 576 stage must use its own 576px typography, even when
+   only the OUTER viewport crosses a configuration-page font breakpoint. */
+@media (min-height:641px) and (orientation:landscape){
+ html:has(>body.game-active[data-mobile-classic=yes]){font-size:12.5px}
+}
+/* Leave the page canvas unpainted outside the fitted board only. */
+html:has(body[data-clear38=yes]),body.game-active[data-clear38=yes],
+body.game-active[data-clear38=yes] .standalone-board-shell,
+body.game-active[data-clear38=yes] .standalone-board-shell::before,
+body.game-active[data-clear38=yes] .standalone-board-shell::after{
+  background:transparent!important;box-shadow:none!important;
+}
+@media (orientation:landscape){
+ body.game-active[data-game-layout=anchor] .gi-stage .gi-tcg-chessboard-new[data-board-view] .board-controls:has(.current-turn-hint){
+   right:1.35rem;gap:.6rem;
+   & .current-turn-hint{width:7.05rem;font-size:1rem;gap:.3rem;padding-inline:.25rem}
+ }
+}

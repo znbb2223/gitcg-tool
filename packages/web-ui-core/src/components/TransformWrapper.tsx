@@ -23,8 +23,7 @@ import {
   type Setter,
 } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { MINIMUM_HEIGHT, MINIMUM_WIDTH, setBoardSpread, unitInPx } from "../layout";
-import { funnel } from "remeda";
+import { MINIMUM_HEIGHT, MINIMUM_WIDTH, unitInPx } from "../layout";
 
 export type Rotation = 0 | 90 | 180 | 270;
 export interface TransformWrapperProps {
@@ -41,8 +40,7 @@ export interface TransformWrapperProps {
   /** 整体内容缩放（相对容器），用于让棋盘元素在小屏上显得更小 */
   contentScale?: number;
   /**
-   * 锚点偏移模式：元素位置按十字中心向四周等比偏移（尺寸仍等比不变形），
-   * 由 layout.ts 的 setBoardSpread 实现；仅旋转 0（单人棋盘）有意义。
+   * 单人棋盘按容器等比缩放，剩余空间由各自的边缘锚点分配。
    */
   spread?: boolean;
 }
@@ -70,6 +68,9 @@ export function TransformWrapper(props: TransformWrapperProps) {
     const mergeScale = untrack(() => props.hasOppChessboard) ? MERGE_CHESSBOARD_SCALE : 1;
     const contentScale = untrack(() => props.contentScale) ?? 1;
     const UNIT = unitInPx();
+    if (!containerWidth || (!containerHeight && (!autoHeight || spreadEnabled || isFullscreen))) {
+      return;
+    }
     let height: number;
     let width: number;
     let scale: number;
@@ -79,8 +80,11 @@ export function TransformWrapper(props: TransformWrapperProps) {
         containerHeight = 0.9 * DEFAULT_HEIGHT_WIDTH_RATIO * containerWidth;
         containerEl.style.height = `${containerHeight}px`;
       }
+      // Match the effective height of the classic 0.9 auto-height board, not
+      // the background image's intrinsic grid contribution (especially >20:9).
+      const referenceHeight = spreadEnabled ? MINIMUM_HEIGHT / 0.9 : MINIMUM_HEIGHT;
       scale = Math.min(
-        containerHeight / (UNIT * MINIMUM_HEIGHT),
+        containerHeight / (UNIT * referenceHeight),
         containerWidth / (UNIT * MINIMUM_WIDTH),
       ) * contentScale;
       height = containerHeight / (scale * mergeScale);
@@ -101,20 +105,9 @@ export function TransformWrapper(props: TransformWrapperProps) {
       "--chessboard-merge-scale",
       `${mergeScale}`,
     );
-    if (spreadEnabled) {
-      // 锚点偏移：kx/ky = 容器与 20:9 设计基准（220×99）在各轴的比值，
-      // 除以统一缩放后即各轴相对设计的拉伸倍率；unitPx 供贴边元素换算。
-      const scaleX = containerWidth / (UNIT * MINIMUM_WIDTH);
-      const scaleY = containerHeight / (UNIT * MINIMUM_HEIGHT);
-      const uniformScale = Math.min(scaleX, scaleY);
-      setBoardSpread(
-        scaleX / uniformScale,
-        scaleY / uniformScale,
-        UNIT * scale * mergeScale,
-      );
-    } else {
-      setBoardSpread(1, 1, UNIT * scale * mergeScale);
-    }
+    transformWrapperEl.style.gridTemplate = spreadEnabled
+      ? "minmax(0, 1fr) / minmax(0, 1fr)"
+      : "";
     if (rotate === 0) {
       // 以自身左上角为原点，显式平移到容器中心，避免百分比 translate 与
       // 外部容器尺寸互相打架导致内容偏移/被裁。
@@ -131,12 +124,7 @@ export function TransformWrapper(props: TransformWrapperProps) {
     untrack(() => props.setTransformScale)(scale * mergeScale);
   };
 
-  const onContainerResizeDebouncer = funnel(onContainerResize, {
-    minQuietPeriodMs: 200,
-  });
-  const containerResizeObserver = new ResizeObserver(
-    onContainerResizeDebouncer.call,
-  );
+  const containerResizeObserver = new ResizeObserver(onContainerResize);
   onSettled(() => {
     onContainerResize();
     containerResizeObserver.observe(transformWrapperEl.parentElement!);
@@ -148,9 +136,12 @@ export function TransformWrapper(props: TransformWrapperProps) {
       props.rotation,
       props.isFullscreen,
       props.spread,
+      props.contentScale,
     ],
     () => {
-      onContainerResizeDebouncer.call();
+      if (transformWrapperEl?.parentElement) {
+        onContainerResize();
+      }
     },
   );
   onCleanup(() => {

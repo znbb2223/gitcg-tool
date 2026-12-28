@@ -1,0 +1,11 @@
+.gi-tcg-chessboard-new .exchange34{position:relative;grid-area:1/1;width:100%;height:100%;overflow:hidden;z-index:5;pointer-events:none;color:#fff;text-align:center;font-weight:700}
+.exchange34 strong,.exchange34 .wait34{position:absolute;left:0;width:100%;transform:translateY(-50%);line-height:1.2}
+.exchange34 strong{top:19.6%;font-size:1.82rem;z-index:2;text-shadow:0 .05rem .14rem #19171588}
+.exchange34 .wait34{top:75.5%;font-size:.89rem;letter-spacing:.025em;color:#fff9ec;text-shadow:0 0 .13rem #ffd473,0 0 .6rem #ffb14b,0 0 1.15rem #ffac43}
+.exchange34 :is(.back34,.still34){position:absolute;top:0;left:0;width:10%;height:38%;background:url('/navy20.webp') center/100% 100% no-repeat;filter:brightness(.55);transform-origin:center;will-change:transform}
+.exchange34 .back34{z-index:1}
+.gi-tcg-chessboard-new[data-exchange=busy] [data-opp-hand=true]{visibility:hidden!important}
+@media (orientation:landscape){
+ .gi-tcg-chessboard-new[data-hand-expanded] .card[data-card-area=myHand]>.absolute.z-20 [data-color]{translate:var(--digit-x34,0px) .133em}
+ .gi-tcg-chessboard-new[data-hand-expanded=yes] .card[data-card-area=myHand]>.absolute.z-20 [data-color]{--digit-x34:-.016em}
+}

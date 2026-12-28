@@ -1,0 +1,36 @@
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view]{
+ & .legend-info{grid-area:1/3;place-self:center;position:relative;pointer-events:auto;display:grid;place-items:center;background:none;border:none;padding:0;width:2rem;height:2rem;overflow:visible}
+ & .legend-info span,& .round-first{--brown:#71553f;background:#71553ff5;color:#f6e8d5;border:.06rem solid #604731;box-shadow:inset 0 0 0 .07rem #95705477;border-radius:.52rem;font-weight:bold;text-align:center;white-space:nowrap}
+ & .legend-info span{position:absolute;bottom:calc(100% + .65rem);left:50%;translate:-50% 0;pointer-events:none;opacity:0;width:5.48rem;line-height:1.36rem;font-size:.65rem}
+ & .legend-info span::after,& .round-first::after{content:'';position:absolute;width:.31rem;height:.31rem;rotate:45deg;background:#71553f;bottom:-.15rem;left:calc(50% - .155rem)}
+ & .player-banner[data-opp] .legend-info span{top:calc(100% + .65rem);bottom:auto}
+ & .player-banner[data-opp] .legend-info span::after{top:-.15rem;bottom:auto}
+ & .action-notification{--ink:#915d30;--lit:#ffffca;--ray:#ffd585;--edge:#ffefac99;position:relative;color:var(--ink);width:48rem;max-width:96%;height:1.88rem;line-height:1.88rem;font-size:1.04rem;letter-spacing:.025em;overflow:visible;background:linear-gradient(90deg,transparent,var(--edge) 16%,var(--lit) 38% 62%,var(--edge) 84%,transparent);isolation:isolate}
+ & .action-notification[data-opp=yes]{--ink:#435e85;--lit:#deffff;--ray:#a6cfff;--edge:#a6cfff99}
+ & .action-notification::before{content:'';position:absolute;width:5.4rem;height:2rem;left:50%;bottom:100%;translate:-50% 0;background:repeating-conic-gradient(from 0deg at 50% 120%,#fff8 0deg .65deg,transparent 1deg 3deg),radial-gradient(ellipse at 50% 120%,var(--lit),transparent 69%);mask-image:radial-gradient(ellipse at 50% 120%,black 30%,transparent 69%)}
+ & .action-notification::after{content:'';position:absolute;left:50%;top:-.62rem;translate:-50% -50%;width:1.9rem;height:1.9rem;background:center/contain no-repeat url('gold24.svg');filter:drop-shadow(0 0 .16rem var(--ray))}
+ & .action-notification[data-opp=yes]::after{background-image:url('blue24.svg')}
+ & .action-notification[data-end=yes]::after{background-image:url('end24.svg')}
+ & .action-notification small{display:block;position:absolute;left:0;top:100%;width:100%;font-size:.71rem;line-height:1.26rem;background:linear-gradient(90deg,transparent,#31272288,transparent);color:var(--ray)}
+ & .round-notification{position:relative;display:grid;place-items:center;width:100%;height:100%;box-shadow:0 0 0 150vmax #13192970;background:radial-gradient(ellipse closest-side,#966736ad,transparent 85%),#13192970;color:#fff;font-size:2rem;line-height:2.4rem;letter-spacing:.04em;padding-bottom:1.15rem;box-sizing:border-box}
+ & .round-notification[data-opp=yes]{background:radial-gradient(ellipse closest-side,#437aabaa,transparent 85%),#13192970}
+ & .round-notification::before{content:'';position:absolute;left:50%;top:calc(50% - 3.3rem);translate:-50% -50%;width:2.5rem;height:2.5rem;background:url('cards24.svg') center/contain no-repeat;opacity:.72}
+ & .round-notification .round-hint-who{position:absolute;top:calc(50% + 1.44rem);margin:0;padding:0;background:none;height:auto;font-size:.94rem;line-height:1.16rem;color:#f9d495}
+ & .round-notification[data-opp=yes] .round-hint-who{color:#8bbbe4}
+ & .declare-end-marker .round-confirm{position:relative;width:11.3rem;height:2.55rem;translate:.55rem 0}
+ & .round-confirm::after{content:'';position:absolute;left:10%;top:50%;translate:0 -50%;width:1.3rem;height:1.3rem;border-radius:50%;background:radial-gradient(circle,#2e2d31 25%,#ffcf4c 28% 35%,#2e2d31 38%)}
+ & .declare-end-marker .round-first[data-shown]{position:relative;place-self:center;translate:.55rem -2.47rem;width:5.96rem;line-height:1.7rem;padding:0;font-size:.83rem;background:#71553f;color:#f6e8d5;border-radius:.56rem;border:.07rem solid #866649}
+ & .declare-end-marker .round-number{pointer-events:none;font-size:0;color:transparent;background:none}
+ & .round-number:not([data-button])::before{content:'';display:block;width:1.12rem;height:1.12rem;background:center/contain no-repeat url('end24.svg');opacity:.8}
+ & .round-confirm>:last-child{scale:.85;translate:.5rem 0;color:#424961}
+ & .action-notification>span{display:block;translate:0 .1rem}
+ & .action-notification{animation-duration:700ms}
+ & .action-notification[data-end=yes]{animation-name:banner24end;animation-duration:900ms}
+ & .action-notification[data-end=no][data-opp=yes]{animation-name:banner24away}
+ &:has(.round-notification) :is(.board-overlay,.player-banner,.declare-end-marker){visibility:hidden}
+ & .notification-box[data-switch=yes]{margin-bottom:11.5rem;min-height:4rem;align-items:center;pointer-events:none}
+ & .notification-box[data-switch=yes] p{display:none}
+ & .notification-box[data-switch=yes] h5{font-size:1rem;line-height:1.25}
+}
+@keyframes banner24end{0%,100%{opacity:0}20%,80%{opacity:1}}
+@keyframes banner24away{0%,100%{opacity:0}20%,80%{opacity:1}}

@@ -1,0 +1,21 @@
+@media (orientation:landscape){
+ body.game-active .gi-stage .gi-tcg-chessboard-new {
+  & .aura:not(:has(.rounded-full)){translate:0 .53rem}
+  & .aura>img[data-aura]{scale:.86}
+  & .character-face + .flex.flex-row:has(.status-icon){translate:.12rem -.55rem;scale:.88;transform-origin:left top}
+  & .history-panel-bg>.history-scrollbar{scroll-behavior:auto;overflow-anchor:none}
+  & [data-count-area$=Pile]{--count-direction:0deg!important;translate:1.30rem -.43rem}
+  & [data-count-area=myPile]{translate:1.30rem -.04rem}
+  & [data-count-area=oppHand]{translate:1.03rem -.84rem}
+  & [data-count-area]:not([data-count-area=myHand])>div::before{inset:-3%}
+  & [data-count-area]>div>span{font-size:.98rem;text-shadow:0 1px 3px #20160e}
+  & dialog[data-concede=yes]{margin:auto;padding:0;border:none;width:min(48.05vw,106.8dvh);height:auto;aspect-ratio:1230/782;background:transparent url('./prompt22.webp') center/100% 100% no-repeat;border-radius:0;color:#465067;max-height:92dvh;box-shadow:0 0 1.3rem #fac86b35}
+  & dialog[data-concede=yes]::backdrop{background:#080a0f80}
+  & dialog[data-concede=yes] :is(.quit-title,p){display:block;position:absolute;left:0;top:9%;translate:0 -50%;width:100%;height:auto;margin:0;text-align:center;font:bold min(1.92vw,4.27dvh)/1.2 sans-serif}
+  & dialog[data-concede=yes] p{top:46%!important;font-size:min(1.55vw,3.44dvh)!important}
+  & dialog[data-concede=yes]>div{position:absolute;left:7.8%;right:7.8%;top:81.45%;height:11%;justify-content:space-between}
+  & dialog[data-concede=yes] button{width:47.6%;height:100%;border:0;padding:0 0 0 4%;background:transparent;color:#f4edde;font:bold min(1.42vw,3.16dvh)/1 sans-serif;box-shadow:none}
+  & dialog[data-concede=yes] button:active{background:#fff3}
+ }
+}
+.quit-title{display:none}

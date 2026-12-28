@@ -1,0 +1,15 @@
+/* One 20:9 playfield, including HUD, card faces and dice. Only the outer stage differs. */
+@media (orientation: landscape) {
+ body.game-active[data-mobile-classic=yes]:is([data-game-layout=classic],[data-game-layout=stretch]) .standalone-board-shell .gi-stage {
+  --w36:calc(100vw - var(--cut-left,0px) - var(--cut-right,0px));
+  --h36:calc(100dvh - var(--cut-top,0px) - var(--cut-bottom,0px));
+  position:fixed;inset:var(--cut-top,0px) var(--cut-right,0px) var(--cut-bottom,0px) var(--cut-left,0px);
+  margin:auto;width:min(var(--w36),calc(var(--h36) * 20 / 9));height:min(var(--h36),calc(var(--w36) * 9 / 20));
+  overflow:hidden;transform:none;isolation:isolate;
+  & > .gi-tcg-chessboard-new.reset {width:100%!important;height:100%!important;min-width:0;min-height:0;max-width:100%;max-height:100%;flex:none}
+ }
+ body.game-active[data-mobile-classic=yes][data-game-layout=stretch] .standalone-board-shell .gi-stage {
+  width:var(--w36);height:calc(var(--w36) * 9 / 20);margin:0;inset:auto;top:var(--cut-top,0px);left:var(--cut-left,0px);
+  transform-origin:top left;transform:scaleY(var(--gi-stretch-y,1));
+ }
+}

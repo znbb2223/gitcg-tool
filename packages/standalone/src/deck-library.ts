@@ -2,6 +2,7 @@
 // 1600+ 套牌时不预先建 DOM，只保留原始数组和一个过滤后的引用数组。
 
 interface DeckCounter {
+  style?: string;
   id: string;
   label: string;
   winRate: number;
@@ -21,7 +22,11 @@ interface DeckAuthor {
 }
 
 interface DeckEntry {
-  characterHp?: Record<string, number>;
+  styleGap?: number;
+  styleAvgRate?: number;
+  styleMatchups?: { style: string; rate: number; games: number }[];
+  nations?: string[];
+  weapons?: string[];
   rawWinRate?: number | null;
   id: string;
   author?: DeckAuthor | null;
@@ -50,6 +55,8 @@ interface DeckEntry {
 }
 
 interface DeckLibrary {
+  characterHp?: Record<string, number>;
+  cardCosts?: Record<string, number | { total: number; type: string; energy?: number }>;
   version: string;
   lastScrapedAt?: number;
   updatedAt?: number;
@@ -60,6 +67,8 @@ interface DeckLibrary {
 }
 
 const DATA_URL = "/data/deck-library.json";
+import { codeKey, deckKey, storedKey } from "./deck-identity";
+const positionKey = (deck: DeckEntry) => storedKey(deck, "position");
 import { encodeShareImage, renderDeckShareImage, saveShareImage } from "./share-image";
 import { loadAiSettings, saveAiSettings, DEFAULT_AI_SETTINGS, AI_SCOPE_LABELS, AI_WEIGHT_FIELDS, type AiSettings } from "./ai-settings-store";
 
@@ -199,7 +208,7 @@ const detailPanel = $<HTMLDivElement>("detail");
 const detailBody = $<HTMLDivElement>("detailBody");
 const toastEl = $<HTMLDivElement>("toast");
 
-interface CardMeta { n: string; ty: string; cost: number; tags: string[] }
+interface CardMeta { n: string; ty: string; cost: number; tags: string[]; effects?: string[] }
 interface CharMeta { n: string; e: string; w: string; nations: string[]; tags?: string[] }
 
 let charMeta: Record<string, CharMeta> = {};
@@ -263,7 +272,7 @@ const percent = (rate: number) => `${(rate * 100).toFixed(1)}%`;
  */
 const recommendScore = (deck: DeckEntry) => {
   const games = Math.max(deck.games, 0);
-  const wins = Number.isFinite(deck.rawWinRate) ? deck.rawWinRate * games : games * 0.5;
+  const wins = deck.rawWinRate != null && Number.isFinite(deck.rawWinRate) ? deck.rawWinRate * games : games * 0.5;
   const score = (wins + 0.5 * 40) / (games + 40);
   return games < 12 ? score * 0.5 : score;
 };
@@ -349,7 +358,8 @@ const cardKindOf = (id: number): CardKind => {
 };
 
 const cardCostBucket = (id: number) => {
-  const cost = cardMeta[String(id)]?.cost ?? library?.cardCosts?.[String(id)] ?? 0;
+  const entry = library?.cardCosts?.[String(id)];
+  const cost = cardMeta[String(id)]?.cost ?? (typeof entry === "object" ? entry.total : entry) ?? 0;
   return cost >= 5 ? 5 : cost;
 };
 
@@ -364,7 +374,7 @@ const matchSet = (key: FilterKey, values: readonly (string | number)[]) => {
   return [...picked].some((value) => values.includes(value));
 };
 
-const matches = (deck: DeckEntry, query: string) => {
+const matches = (deck: DeckEntry, query: string, composition: string | null) => {
   if (!matchSet("style", [deck.style])) return false;
   if (!matchSet("tier", [deck.tier ?? "?"])) return false;
   if (!matchSet("source", [groupOfSource(deck.source)])) return false;
@@ -427,12 +437,15 @@ const matches = (deck: DeckEntry, query: string) => {
   }
 
   if (!query) return true;
+  if (composition) {
+    return deck.code === query || storedKey(deck) === composition;
+  }
   const q = query.toLowerCase();
   if ((deck.title ?? "").toLowerCase().includes(q)) return true;
   if ((deck.author?.nickname ?? "").toLowerCase().includes(q)) return true;
   if ((deck.author?.uid ?? "").includes(q)) return true;
   if (sanitizeNote(deck.note).toLowerCase().includes(q)) return true;
-  if ((deck.code ?? "").toLowerCase().includes(q)) return true;
+  if (query.length === 68 ? deck.code === query : (deck.code ?? "").toLowerCase().includes(q)) return true;
   if ((deck.tags ?? []).some((tag) => tag.toLowerCase().includes(q))) return true;
   if ((deck.authorTags ?? []).some((tag) => tag.toLowerCase().includes(q))) return true;
   if ((deck.chars ?? []).some((id) => characterName(id).toLowerCase().includes(q))) return true;
@@ -456,7 +469,7 @@ const rateLine = (deck: DeckEntry) => {
   }
   const wins = (deck.winRate ?? 0.5) * baseGames + (trained?.wins ?? 0);
   const raw =
-    localGames > 0 || !Number.isFinite(deck.rawWinRate)
+    localGames > 0 || deck.rawWinRate == null || !Number.isFinite(deck.rawWinRate)
       ? ""
       : `（原始 ${percent(deck.rawWinRate)}）`;
   return `胜率 ${percent(games > 0 ? wins / games : 0.5)}${raw}`;
@@ -490,7 +503,7 @@ const statsLine = (deck: DeckEntry) => {
   }
   const rate = games > 0 ? wins / games : 0.5;
   const raw =
-    localGames > 0 || !Number.isFinite(deck.rawWinRate)
+    localGames > 0 || deck.rawWinRate == null || !Number.isFinite(deck.rawWinRate)
       ? ""
       : `（原始 ${percent(deck.rawWinRate)}）`;
   const split =
@@ -1043,8 +1056,13 @@ const renderSlice = () => {
 
 const applyFilters = () => {
   const query = keyword.trim();
-  filtered = (library?.decks ?? []).filter((deck) => matches(deck, query));
+  const compact = query.replace(/\s/g, "");
+  const composition = compact.length === 68 ? codeKey(compact, "composition") : null;
+  filtered = (library?.decks ?? []).filter((deck) => matches(deck, query, composition));
   filtered.sort(SORTERS[sortMode]);
+  if (composition) {
+    filtered.sort((a, b) => Number(b.code === compact) - Number(a.code === compact));
+  }
   grid.innerHTML = "";
   rendered = 0;
   resultLine.textContent = `筛选出 ${filtered.length} 套 · 共 ${library?.decks.length ?? 0} 套`;
@@ -1073,11 +1091,20 @@ const groupCards = (ids: number[]) => {
 
 /** 深度搜索写回的「最克这套」牌组：可直接复制它的牌组码去打 */
 const searchCounterHtml = (deck: DeckEntry) => {
-  const entry = loadCounterOverrides()[deck.code ?? ""];
+  const records = loadCounterOverrides();
+  const position = positionKey(deck);
+  let entry = records[deck.code];
+  if (position) {
+    for (const [code, candidate] of Object.entries(records)) {
+      if (candidate && (!entry || candidate.rate > entry.rate) && codeKey(code) === position) {
+        entry = candidate;
+      }
+    }
+  }
   if (!entry) {
     return `<div class="muted">还没搜过。到卡组实验室对这套牌做一次深度搜索，结果会自动写回这里。</div>`;
   }
-  const target = decksByCode.get(entry.counterCode);
+  const target = findByCode(entry.counterCode);
   const label = target?.title?.slice(0, 14) ?? "实验室搜到的克制牌组";
   return `<div class="chips"><button class="chip" type="button" data-code="${esc(
     entry.counterCode,
@@ -1528,7 +1555,7 @@ const openCardDetail = async (id: number, isCharacter: boolean) => {
           .join("") || "0"}</span>
       </div>`
     : "";
-  const flavor = (datum?.storyText as string) ? `<p class="flavor">${esc(datum.storyText as string)}</p>` : "";
+  const flavor = datum?.storyText ? `<p class="flavor">${esc(datum.storyText as string)}</p>` : "";
 
   cardDetailModal.innerHTML = `
     <div class="modalsheet">
@@ -1776,7 +1803,7 @@ const openTrainModal = (deck: DeckEntry) => {
     const workers: Worker[] = [];
     const live = new Map<number, { played: number; wins: number }>();
     const totals = { played: 0, wins: 0, draws: 0 };
-    const opponentTotals = new Map<number, { index: number; games: number; opponentWins: number }>();
+    const opponentTotals = new Map<number, { index: number; games: number; opponentWins: number; draws: number }>();
     let doneCount = 0;
     const deadline = Date.now() + minutes * 60_000;
     progressEl.textContent = `训练中（${workerCount} 线程）…`;
@@ -1797,7 +1824,7 @@ const openTrainModal = (deck: DeckEntry) => {
           wins: number;
           draws: number;
           stopped?: boolean;
-          opponentStats?: { index: number; games: number; opponentWins: number }[];
+          opponentStats?: { index: number; games: number; opponentWins: number; draws: number }[];
         };
         if (data.type === "progress") {
           live.set(index, { played: data.played, wins: data.wins });
@@ -1823,9 +1850,11 @@ const openTrainModal = (deck: DeckEntry) => {
             index: stat.index,
             games: 0,
             opponentWins: 0,
+            draws: 0,
           };
           prev.games += stat.games;
           prev.opponentWins += stat.opponentWins;
+          prev.draws += stat.draws;
           opponentTotals.set(stat.index, prev);
         }
         if (doneCount < workerCount) {
@@ -1868,11 +1897,14 @@ const openTrainModal = (deck: DeckEntry) => {
 
 /** 训练结果写进对局日志（学习数据） */
 const bumpLearning = (deck: DeckEntry, games: number, wins: number, draws: number) => {
+  const fp = deckKey(deck.chars, deck.cards, "composition");
+  if (!fp) return;
   const KEY = "gi-tcg-ai-learning-v1";
   let learning: {
     kind: string;
     version: number;
     gameVersion?: string;
+    versions?: Record<string, { games: number; wins: number; draws: number }>;
     games: number;
     cards: Record<string, { games: number; wins: number; draws: number }>;
     characters: Record<string, { games: number; wins: number; draws: number }>;
@@ -1886,7 +1918,7 @@ const bumpLearning = (deck: DeckEntry, games: number, wins: number, draws: numbe
       : {
           kind: "gi-tcg-ai-learning",
           version: 1,
-          gameVersion: "7.2.0",
+          gameVersion: "7.3.0",
           games: 0,
           cards: {},
           characters: {},
@@ -1897,9 +1929,11 @@ const bumpLearning = (deck: DeckEntry, games: number, wins: number, draws: numbe
     return;
   }
   learning.games += games;
-  const fp = `${[...deck.chars].sort((a, b) => a - b).join(",")}|${[...deck.cards]
-    .sort((a, b) => a - b)
-    .join(",")}`;
+  learning.gameVersion = "7.3.0";
+  const bucket = ((learning.versions ??= {})[learning.gameVersion] ??= { games: 0, wins: 0, draws: 0 });
+  bucket.games += games;
+  bucket.wins += wins;
+  bucket.draws += draws;
   const prevDeck = (learning.decks[fp] ?? {
     characters: deck.chars,
     cards: deck.cards,
@@ -2068,12 +2102,11 @@ let deepLinkTries = 0;
 function deepLinkDeck() {
   const params = new URLSearchParams(location.search);
   // 兼容两种参数名：?code= 是老约定，?deck= 是实验室那边传过来的
-  const code = params.get("code") ?? params.get("deck");
+  // 旧链接未转义的 Base64 加号会被 URLSearchParams 解析为空格。
+  const code = (params.get("code") ?? params.get("deck"))?.replace(/ /g, "+");
   const id = params.get("id");
   if (!code && !id) return;
-  const deck = library?.decks.find(
-    (item) => (id ? item.id === id : item.code === code),
-  );
+  const deck = (id ? decksById.get(id) : undefined) ?? (code ? findByCode(code) : undefined);
   if (deck) {
     openDetail(deck);
     return;
@@ -2136,9 +2169,17 @@ function deepLinkDeck() {
 }
 
 const decksByCode = new Map<string, DeckEntry>();
+const decksByPosition = new Map<string, DeckEntry>();
+
+const findByCode = (code: string) => {
+  const exact = decksByCode.get(code);
+  if (exact) return exact;
+  const position = codeKey(code);
+  return position ? decksByPosition.get(position) : undefined;
+};
 
 const openDetailByCode = (code: string) => {
-  const deck = decksByCode.get(code);
+  const deck = findByCode(code);
   if (deck) {
     openDetail(deck);
     return;
@@ -2592,9 +2633,15 @@ const load = async () => {
   setTimeout(deepLinkDeck, 0);
   decksById = new Map((data.decks ?? []).map((deck): [string, DeckEntry] => [deck.id, deck]));
   decksByCode.clear();
+  decksByPosition.clear();
   for (const deck of data.decks ?? []) {
-    if (deck.code) {
+    // 索引仅提供默认跳转；所有作者条目仍保留在列表和 ID 索引中。
+    if (deck.code && !decksByCode.has(deck.code)) {
       decksByCode.set(deck.code, deck);
+    }
+    const position = positionKey(deck);
+    if (position && !decksByPosition.has(position)) {
+      decksByPosition.set(position, deck);
     }
   }
   const scraped = data.lastScrapedAt
@@ -2609,7 +2656,7 @@ const load = async () => {
   // 「上次抓取」单独起一行，避免和前面的统计挤在一起
   statsEl.innerHTML = `<div>${(data.decks ?? []).length} 套牌 · 训练对局 ${(
     data.totalGames ?? 0
-  ).toLocaleString()} 局 · 数据 ${esc(data.version ?? "")}</div><div class="scrapeline">上次抓取 ${esc(
+  ).toLocaleString()} 局 · 内置样本 ${esc(data.version ?? "")}</div><div class="scrapeline">上次抓取 ${esc(
     scraped,
   )}</div>`;
   renderFilterRows();
@@ -2648,4 +2695,3 @@ orientation(
     : "portrait",
 );
 void load();
-

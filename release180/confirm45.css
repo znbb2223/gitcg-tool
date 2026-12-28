@@ -1,0 +1,23 @@
+/* r45: preserve the hand flex slot and the dice layer's idle/hidden gates.
+   One 10 x 2.5 rem button for both phases, including pre-translate engines. */
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .phase-heading ~ button {
+  position:relative; top:.048rem; margin:0;
+  width:10rem!important; height:2.5rem!important; padding:0; border:0;
+  transform-origin:50% 50%; scale:none!important; translate:none!important;
+  transform:scale(1.14583)!important;
+  background:transparent url(/confirm45.webp) center/100% 100% no-repeat!important;
+}
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .reroll-view > .phase-heading ~ button {
+  position:absolute; top:84.72222%; transform:translateY(-50%) scale(1.14583)!important;
+}
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .phase-heading ~ button::after {content:none!important}
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .phase-heading ~ button > img {display:none!important}
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .phase-heading ~ button > p:last-child {
+  color:#434656!important; font:700 .79rem/1.25rem 'Noto Sans CJK SC',sans-serif!important;
+  translate:none!important;scale:none!important; transform:translateX(.45rem) translateY(-.035rem)!important;
+  margin:0;text-shadow:none;letter-spacing:0;
+}
+body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .phase-heading ~ button:active {filter:brightness(.91)}
+@media (hover:hover) {
+  body.game-active .gi-stage .gi-tcg-chessboard-new[data-board-view] .phase-heading ~ button:hover:not(:active) {filter:brightness(1.055)}
+}

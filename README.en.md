@@ -1,3 +1,5 @@
+> Offline fork: **0.11.180 (301), rules 7.3.0**. [Download](https://github.com/znbb2223/gitcg-tool/releases/tag/v0.11.180) · [Reproduction and limitations](docs/HANDOFF-180.zh.md). The text below describes the upstream project.
+
 # Genius Invokation TCG Simulator
 
 [中文版](./README.md)  | [English Version](./README.en.md) | [日本語版](./README.jp.md)

@@ -131,7 +131,7 @@ define skill {
       } else {
         :gainNightsoul(:self);
       }
-      :variables.gainNightsoulPassiveUsagePerRound! -= 1;
+      :variables.gainNightsoulPassiveUsagePerRound -= 1;
     };
     // 我方角色准备技能
     on entityEnter {
@@ -148,14 +148,14 @@ define skill {
     on switchActive {
       when :( :self.hasNightsoulsBlessing() );
       listenTo samePlayer;
-      :variables.switchCount! += 1;
+      :variables.switchCount += 1;
     };
     // ……「切换角色」后
     on switchActive {
       when :(
         :self.hasNightsoulsBlessing() &&
           :variables.gainNightsoulPassiveUsagePerRound &&
-          :variables.switchCount! % 2 === 0
+          :variables.switchCount % 2 === 0
       );
       listenTo samePlayer;
       :callSnippet();
@@ -225,14 +225,13 @@ define character {
  * 装备有此牌的伊安珊生成的动能标示，初始可用次数+1。
  * （牌组中包含伊安珊，才能加入牌组）
  */
-define card {
+define equipment {
   id 214141 as TeachingsOfTheCollectiveOfPlenty;
   since "v6.0.0";
   cost DiceType.Electro, 3;
   cost DiceType.Energy, 2;
-  talent Iansan {
-    on staged {
-      :useSkill(TheThreePrinciplesOfPower);
-    };
+  talent Iansan;
+  on staged {
+    :useSkill(TheThreePrinciplesOfPower);
   };
 };

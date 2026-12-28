@@ -60,14 +60,14 @@ const EntityTopHint = (props: { cardDefinitionId: number; value: number }) => {
       <Show
         when={hintComponent()}
         fallback={
-          <div class="absolute w-7 h-7 top--2.5 right--3 grid place-items-center rounded-full bg-#e9e2d3 b-1 b-#00000080 z-3">
+          <div class="entity-counter absolute w-7 h-7 top--2.5 right--3 grid place-items-center rounded-full bg-#e9e2d3 b-1 b-#00000080 z-3">
             <span class="text-#3b3226 font-bold text-3 leading-none">
               {props.value}
             </span>
           </div>
         }
       >
-        <div class="absolute w-7 h-7 top--2.5 right--3 grid children:grid-area-[1/1] z-3">
+        <div class="entity-counter absolute w-7 h-7 top--2.5 right--3 grid children:grid-area-[1/1] z-3">
           <HintIcon class="w-full h-full" />
           <StrokedText
             class="place-self-center text-white font-bold"
@@ -86,7 +86,7 @@ const EntityBottomHint = (props: { imageId: number; value: string }) => {
     <div class="absolute h-8 w-8 left-0 bottom-0 grid children:grid-area-[1/1] place-items-center z-3">
       <Image
         imageId={props.imageId}
-        zero="physic"
+        zeroIsPhysic
         type="icon"
         class="h-7.5 w-7.5"
         fallback="state"
@@ -114,6 +114,8 @@ export function Entity(props: EntityProps) {
       class={`absolute left-0 top-0 w-16 aspect-ratio-[28/33] scale-90 data-[hidden]:invisible
         grid preserve-3d rounded isolate children:grid-area-[1/1] clickable-outline entity`}
       style={cssPropertyOfTransform(props.uiState.transform)}
+      data-entity-zone={props.type}
+      data-entity-id={props.id}
       data-hidden={props.hidden}
       data-entering={props.animation === "entering"}
       data-disposing={props.animation === "disposing"}

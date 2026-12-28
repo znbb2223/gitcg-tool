@@ -20,13 +20,15 @@ import { $, DamageType, DiceType } from "@gi-tcg/core/data";
  * @name 佩伊刻计
  * @description
  * 我方每抓1张牌后：此牌累积1层「压力阶级」。
- * 所附属角色使用浮冰增压时：如果「压力阶级」至少有2层，则移除此效果，使技能少花费1元素骰，且如果此技能结算后「压力阶级」至少有4层，则再额外造成3点物理伤害。
+ * 所附属角色使用浮冰增压时：如果「压力阶级」至少有2层，则移除此效果，使技能少花费1元素骰，且如果此技能结算后「压力阶级」至少有3层，则再额外造成3点物理伤害。
  */
 define status {
   id 111121 as PersTimer;
   since "v5.0.0";
   variable level, 0;
-  variable triggerOnUseSkill, 0;
+  variable triggerOnUseSkill, 0 {
+    visible false;
+  };
   on drawCard {
     :variables.level += 1;
   };
@@ -40,7 +42,7 @@ define status {
     // 只有当使用技能前实体存在时才触发
     when :( :variables.triggerOnUseSkill );
     :variables.triggerOnUseSkill = 0;
-    if (:variables.level >= 4) {
+    if (:variables.level >= 3) {
       :damage(DamageType.Physical, 3);
     }
     if (:variables.level >= 2) {
@@ -149,7 +151,7 @@ define skill {
 /**
  * @id 1112
  * @name 菲米尼
- * @hp 10
+ * @hp 11
  * @energy 2
  * @description
  * 繁星丽天，孤怀寒芒。
@@ -158,7 +160,7 @@ define character {
   id 1112 as Freminet;
   since "v5.0.0";
   tags cryo, claymore, fontaine, fatui, ousia;
-  health 10;
+  health 11;
   energy 2;
   skills FlowingEddies, PressurizedFloe, ShadowhuntersAmbush;
 };
@@ -173,17 +175,16 @@ define character {
  * 装备有此牌的菲米尼使用技能后，抓1张牌。（每回合至多触发2次）
  * （牌组中包含菲米尼，才能加入牌组）
  */
-define card {
+define equipment {
   id 211121 as MomentOfWakingAndResolve;
   since "v5.0.0";
   cost DiceType.Cryo, 3;
-  talent Freminet {
-    on staged {
-      :useSkill(PressurizedFloe);
-    };
-    on useSkill {
-      usage perRound, 2;
-      :drawCards(1);
-    };
+  talent Freminet;
+  on staged {
+    :useSkill(PressurizedFloe);
+  };
+  on useSkill {
+    usage perRound, 2;
+    :drawCards(1);
   };
 };

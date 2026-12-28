@@ -1,0 +1,848 @@
+@import "./portrait-tags.css" screen and (orientation: landscape);
+
+body:not(.game-active) .config-panel.is-active {
+  background: radial-gradient(ellipse at top, #425862, transparent 65%), #1c2430;
+  border-color: #c9b08170;
+}
+body:not(.game-active) .config-panel .start-top {
+  background: linear-gradient(#fff8e6, #e5d6b9);
+  color: #343845;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 3px #ecdcbf, inset 0 0 0 4px #b99967;
+}
+/* The host normally excludes system bars. Only inset a viewport that
+   actually reports unsafe edges; the overlay shares the resulting box. */
+body.game-active[data-game-layout]:is([data-game-layout="anchor"], [data-mobile-classic="yes"]) .standalone-board-shell .gi-stage {
+  --cut-left: env(safe-area-inset-left, 0px);
+  --cut-right: env(safe-area-inset-right, 0px);
+  --cut-top: env(safe-area-inset-top, 0px);
+  --cut-bottom: env(safe-area-inset-bottom, 0px);
+  inset: var(--cut-top) var(--cut-right) var(--cut-bottom) var(--cut-left);
+  width: auto;
+  height: auto;
+  position: fixed;
+}
+body.game-active[data-mobile-classic="yes"] .standalone-board-shell .gi-stage > .gi-tcg-chessboard-new {
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  width: min(100%, calc((100dvh - var(--cut-top) - var(--cut-bottom)) * 20 / 9)) !important;
+}
+body.game-active[data-game-layout="anchor"] .standalone-board-shell .gi-stage > .gi-tcg-chessboard-new.reset {
+  width: 100% !important;
+  height: 100% !important;
+}
+body.game-active[data-game-layout="anchor"] .chessboard-bg-container {
+  --table-image: url("./board-art/matched/table-tall.webp");
+  min-width: 0;
+  min-height: 0;
+}
+body.game-active[data-game-layout="anchor"] .chessboard-bg-container img { object-fit: cover; }
+@media (orientation: landscape) {
+  body.game-active:is([data-game-layout="anchor"], [data-mobile-classic="yes"]) .gi-stage .gi-tcg-chessboard-new {
+    & .board-overlay { position: absolute; }
+    /* Preserve the classic grid's intrinsic 20:9 aspect. In anchor mode use
+       the extra vertical artwork instead of stretching the central medallion.
+       Source centre line y≈543; 50.7% maps the 432px excess to 219px at 20:9. */
+    & .chessboard-bg-container > img {
+      content: var(--table-image, url("./board-art/matched/table.webp"));
+      object-fit: cover;
+      object-position: 50% 50.7%;
+    }
+    & .card[data-opp-hand] > .card-back,
+    & .card[data-card-area="oppPile"] > .card-back {
+      content: url("./board-art/matched/navy.webp");
+    }
+    /* Match only the offline raster layer. SVG fallbacks, selection markers,
+       numbers, special energies and the 3-D reroll treatment remain separate. */
+    & :is(.payment-grid, .dice-bar-my) {
+      & img[src$="/DiceCryoS.svg.webp"] { content: url("./board-art/matched/cryo.webp"); }
+      & img[src$="/DiceHydroS.svg.webp"] { content: url("./board-art/matched/hydro.webp"); }
+      & img[src$="/DicePyroS.svg.webp"] { content: url("./board-art/matched/pyro.webp"); }
+      & img[src$="/DiceElectroS.svg.webp"] { content: url("./board-art/matched/electro.webp"); }
+      & img[src$="/DiceAnemoS.svg.webp"] { content: url("./board-art/matched/anemo.webp"); }
+      & img[src$="/DiceGeoS.svg.webp"] { content: url("./board-art/matched/geo.webp"); }
+      & img[src$="/DiceDendroS.svg.webp"] { content: url("./board-art/matched/dendro.webp"); }
+    }
+    & :is(.card, .player-skills, .contain-strict .skill-entry, .contain-strict .card-panel:has(> .viewer-info)) {
+      & img[src$="/DiceCryo.svg.webp"] { content: url("./board-art/matched/cost-cryo.webp"); }
+      & img[src$="/DiceHydro.svg.webp"] { content: url("./board-art/matched/cost-hydro.webp"); }
+      & img[src$="/DicePyro.svg.webp"] { content: url("./board-art/matched/cost-pyro.webp"); }
+      & img[src$="/DiceElectro.svg.webp"] { content: url("./board-art/matched/cost-electro.webp"); }
+      & img[src$="/DiceAnemo.svg.webp"] { content: url("./board-art/matched/cost-anemo.webp"); }
+      & img[src$="/DiceGeo.svg.webp"] { content: url("./board-art/matched/cost-geo.webp"); }
+      & img[src$="/DiceDendro.svg.webp"] { content: url("./board-art/matched/cost-dendro.webp"); }
+      & img[src$="/DiceSame.svg.webp"] { content: url("./board-art/matched/cost-same.webp"); }
+      & img[src$="/DiceVoid.svg.webp"] { content: url("./board-art/matched/cost-void.webp"); }
+      & img[src$="/DiceEnergyNormal.svg.webp"] { content: url("./board-art/matched/cost-energy.webp"); }
+    }
+    & .player-skills:not([data-shown]) { pointer-events: none; }
+    /* Match getEntityPos logical widths (four board units per rem).
+       Resize the hit box, not the transform that positions it. */
+    & .entity[data-entity-zone] {
+      width: 3.625rem;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      & > img:first-child { min-width: 0; min-height: 0; height: 100%; }
+      & > img[src$="/SelectingConfirmIcon.svg.webp"] { content: url("./board-art/status/confirm.webp"); }
+      &[data-entity-zone="summon"] { width: 3.25rem; }
+      & .entity-counter { top: -.14rem; right: -.42rem; scale: .86; }
+      &[data-disposing] { pointer-events: none; }
+    }
+    /* Let CSS retarget an interrupted transition from the displayed frame.
+       Leave engine-driven draws, damage and removals to their WAAPI owners. */
+    & .card[data-card-area="myHand"][data-transition-transform],
+    & .transition-transform:has(> .character-face) {
+      transition: transform 150ms cubic-bezier(.22, .68, .3, 1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      & .card[data-card-area="myHand"][data-transition-transform],
+      & .transition-transform:has(> .character-face) { transition-duration: 0ms; }
+    }
+    & .card[data-card-area="dragging"] { transition: none; z-index: 2; }
+    &:has(.tuning-area[data-status="shown-hovering"]) .dice-bar-my { opacity: .25; }
+    & .tuning-area {
+      transition: opacity 150ms ease;
+      pointer-events: none;
+      background: linear-gradient(90deg, #b29768bf, #5e4223df 38%, #533821e6);
+      border-left: .08rem solid #ffdd9e;
+      & img[src$="/TuningIcon.svg.webp"] { content: url("./board-art/matched/history-tuning.webp"); }
+    }
+    & .drop-feedback {
+      position: absolute;
+      top: 2%; left: 43%; translate: -50% 0;
+      display: flex; align-items: center; gap: .5rem;
+      padding: .44rem 1.2rem;
+      border-radius: 2rem;
+      border: .08rem solid currentColor;
+      font-size: .94rem; font-weight: 700;
+      color: #ffe5a6; background: #32251fee;
+      text-shadow: 0 .08rem .15rem #1d1611;
+      pointer-events: none;
+    }
+    &[data-drop-feedback="tune"] {
+      & .drop-feedback::before {
+        content: ""; width: 1.4rem; height: 1.4rem;
+        background: center / contain no-repeat url("./board-art/matched/history-tuning.webp");
+      }
+      & .tuning-area { background: linear-gradient(90deg, #f3b25bd9, #784721de 48%); }
+      & .card[data-card-area="dragging"] .card-animation { --effect-shadow: 0 0 .6rem .18rem #ffb754; }
+    }
+    &[data-drop-feedback="blocked"] {
+      & .drop-feedback { background: #502420f5; color: #ffc5b2; }
+      & .card[data-card-area="dragging"] .card-animation { --effect-shadow: 0 0 .42rem .12rem #f38b76; }
+    }
+    &[data-drop-feedback="return"] {
+      & .drop-feedback { background: #273844eb; color: #cef0ff; }
+      & .card[data-card-area="dragging"] .card-animation { --effect-shadow: 0 0 .38rem .1rem #b6deff; }
+    }
+    & .phase-heading {
+      translate: 0 1.2rem;
+      font-size: 1.75rem;
+      line-height: 2rem;
+      text-align: center;
+      color: #fff;
+      text-shadow: 0 .08rem .25rem #101918;
+    }
+    & .phase-heading span {
+      display: block;
+      color: #d7d5ca;
+      font: 500 .72rem/1rem sans-serif;
+    }
+    & .phase-heading ~ button {
+      scale: 1.14;
+      position: relative;
+    }
+    & .phase-heading ~ button::after {
+      content: "";
+      position: absolute;
+      left: 10%;
+      top: 50%;
+      translate: 0 -50%;
+      width: 1.12rem;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(circle, #353338 24%, #f8cd47 27% 35%, #353338 39%);
+    }
+    & .phase-heading ~ button > :last-child { translate: .4rem 0; }
+    & .reroll-grid {
+      translate: 0 -.12rem;
+      column-gap: .72rem;
+      row-gap: 1.24rem;
+      align-content: center;
+      grid-template-rows: repeat(2, 5rem);
+    }
+    & .reroll-view[data-shown] {
+      background: url("./board-art/rolling-mat.webp") center / 100% 100% no-repeat;
+    }
+    & .reroll-die {
+      position: relative;
+      isolation: isolate;
+    }
+    & .reroll-die[data-element="cryo"] { --face: 0% 0%; }
+    & .reroll-die[data-element="hydro"] { --face: 33.333% 0%; }
+    & .reroll-die[data-element="pyro"] { --face: 66.667% 0%; }
+    & .reroll-die[data-element="electro"] { --face: 100% 0%; }
+    & .reroll-die[data-element="anemo"] { --face: 0% 100%; }
+    & .reroll-die[data-element="geo"] { --face: 33.333% 100%; }
+    & .reroll-die[data-element="dendro"] { --face: 66.667% 100%; }
+    & .reroll-die[data-element="omni"] { --face: 100% 100%; }
+    & .reroll-die[data-element] > * { visibility: hidden; }
+    & .reroll-die[data-element]::before {
+      content: "";
+      position: absolute;
+      inset: 4%;
+      pointer-events: none;
+      background: url("./board-art/reroll.webp") var(--face) / 400% 200% no-repeat;
+      filter: drop-shadow(0 .16rem .14rem #10171899);
+    }
+    & .reroll-die[data-reroll="yes"]::before {
+      filter: brightness(1.22) drop-shadow(0 0 .25rem #ffdf74) drop-shadow(0 0 .1rem #ffdc63);
+    }
+    & .reroll-die[data-reroll="yes"]::after {
+      content: "✓";
+      position: absolute;
+      pointer-events: none;
+      right: .12rem;
+      bottom: .32rem;
+      background: #a66a26;
+      color: white;
+      border: .09rem solid #ffe9a9;
+      border-radius: 50%;
+      width: 1.3rem;
+      text-align: center;
+      font: bold .92rem/1.3rem sans-serif;
+    }
+    & .character-face {
+      scale: .89;
+      width: 5.25rem;
+      height: 9rem;
+      min-height: 0;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      box-shadow: 0 .14rem .32rem #2e221a59;
+    }
+    & .character-art {
+      width: 10.5rem;
+      height: 18rem;
+      max-width: none;
+      max-height: none;
+      transform-origin: top left;
+      scale: .5;
+      border-radius: .6rem;
+    }
+    & .character-rim {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      content: url("./board-art/character-rim.svg");
+    }
+    & .character-face[data-opponent="no"] .character-rim {
+      filter: saturate(.44) brightness(1.1);
+    }
+    & .character-face[data-clickable] {
+      box-shadow: 0 0 .12rem .11rem #fff7de, 0 0 .78rem .16rem #ffdd7f;
+    }
+    & .character-hp {
+      top: -.39rem;
+      left: .31rem;
+      scale: .96;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    }
+    & .character-hp .hp-value {
+      z-index: 2;
+      font: 700 1.22rem/1.5rem Georgia, serif;
+      text-shadow: 0 .05rem .1rem #40270b;
+      letter-spacing: -.055em;
+      padding-right: .04em;
+    }
+    & .energy-cells {
+      translate: .02rem .12rem;
+      row-gap: .035rem;
+      filter: drop-shadow(0 .055rem .045rem #66503491);
+    }
+    & .energy-cells > * { scale: .94; }
+    /* Use the two sprite layers independently; special energy still owns its
+       cells. Dimensions below belong to our card grid, not the export. */
+    & .character-hp img[src$="/HealthIcon.svg.webp"] {
+      content: url("./board-art/status/health.webp");
+      object-fit: contain;
+    }
+    & .energy-cells img[src$="/EnergyIconEmpty.svg.webp"] {
+      content: url("./board-art/status/star.webp");
+      object-fit: contain;
+    }
+    & .energy-cells img[src$="/EnergyIconActive.svg.webp"] {
+      background: center / contain no-repeat url("./board-art/status/star.webp");
+      content: url("./board-art/status/light.webp");
+      object-fit: contain;
+    }
+    & .aura {
+      /* BuffElement: 48 by 48 cells, -2 horizontal spacing in the exported
+         layout. Match the overlap to our local cell size, not screen pixels. */
+      & > img[data-aura] + img[data-aura] { margin-left: calc(-1.375rem * 2 / 48); }
+      & img[data-aura="cryo"] { content: url("./board-art/status/ice.webp"); }
+      & img[data-aura="hydro"] { content: url("./board-art/status/water.webp"); }
+      & img[data-aura="pyro"] { content: url("./board-art/status/fire.webp"); }
+      & img[data-aura="electro"] { content: url("./board-art/status/electric.webp"); }
+      & img[data-aura="anemo"] { content: url("./board-art/status/wind.webp"); }
+      & img[data-aura="geo"] { content: url("./board-art/status/rock.webp"); }
+      & img[data-aura="dendro"] { content: url("./board-art/status/grass.webp"); }
+    }
+    & .character-face {
+      & img[src$="/ArtifactIcon.svg.webp"] { content: url("./board-art/status/relic.webp"); }
+      & img[src$="/WeaponIcon.svg.webp"] { content: url("./board-art/status/weapon.webp"); }
+      & img[src$="/TalentIcon.svg.webp"] { content: url("./board-art/status/talent.webp"); }
+      & img[src$="/SelectingConfirmIcon.svg.webp"] { content: url("./board-art/status/confirm.webp"); }
+      & img[src$="/SwitchActiveHistoryIcon.svg.webp"] { content: url("./board-art/status/switch.webp"); }
+      & img[src$="/DefeatedIcon.svg.webp"] { content: url("./board-art/status/defeated.webp"); }
+      & img[src$="/DefeatedPreviewIcon.svg.webp"] { content: url("./board-art/status/lethal.webp"); }
+    }
+    & .exchange-marker { background: center / contain no-repeat url("./board-art/status/exchange.webp"); }
+    & .character-target {
+      background: center / contain no-repeat url("./board-art/status/target.webp");
+    }
+    & :is(.exchange-marker, .character-target) > * { visibility: hidden; }
+    /* Keep non-interactive backs under the opening dimmer, never reveal the other hand. */
+    &[data-board-view="switchHands"][data-special-visible="yes"] {
+      & .card[data-pile-layer], & .card[data-opp-hand] > .card-back {
+        visibility: visible;
+        pointer-events: none;
+      }
+      & .card[data-opp-hand] > .card-back { filter: brightness(.52); }
+      & .card[data-pile-layer] > .card-back { filter: brightness(.53); }
+      & .card[data-card-area="switching"] > .object-cover {
+        width: 10.5rem;
+        height: 18rem;
+        max-width: none;
+        max-height: none;
+        scale: .54;
+        transform-origin: top left;
+        translate: -.21rem -.36rem;
+        border-radius: .38rem;
+      }
+      & .card[data-card-area="switching"] > .object-cover + * {
+        scale: 1.09;
+        filter: saturate(.45) brightness(1.22);
+      }
+      & .card[data-card-area="switching"] { grid-template: 100% / 100%; }
+    }
+    & .card[data-pile-layer] {
+      translate: .92rem 0;
+    }
+    & .card[data-card-area="oppPile"] { translate: .92rem -.32rem; }
+    & .card[data-card-area="myPile"] { translate: .92rem .21rem; }
+    & .card[data-pile-layer] > .card-back { scale: 1.14; }
+    & .card[data-pile-layer="1"] > .card-back { rotate: 7deg; }
+    & .card[data-pile-layer="2"] > .card-back { rotate: -6deg; }
+    & .card[data-card-area="myPile"] > .card-back {
+      content: url("./board-art/matched/cat.webp");
+    }
+    & .card[data-opp-hand] { translate: .8rem -.65rem; }
+    & .card:is([data-card-area="myHand"], [data-card-area="dragging"]) {
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    }
+    & .card:is([data-card-area="myHand"], [data-card-area="dragging"]) > .object-cover {
+      width: 10.5rem;
+      height: 18rem;
+      max-width: none;
+      max-height: none;
+      transform-origin: top left;
+      scale: .5;
+      border-radius: .64rem;
+    }
+    & .card:is([data-card-area="myHand"], [data-card-area="dragging"]) > .object-cover + * {
+      filter: saturate(.4) brightness(1.27);
+    }
+    &[data-hand-expanded="yes"] .card[data-card-area="myHand"] .card-animation {
+      --common-shadow: 0 .3rem .8rem #100e0c70;
+    }
+    & .card[data-card-area="dragging"] .card-animation {
+      --common-shadow: 0 .56rem 1.15rem #1a100885;
+      --effect-shadow: 0 0 .18rem .03rem #f8ebc1;
+    }
+    & .card[data-card-area="dragging"][data-playable] .card-animation {
+      --effect-shadow: 0 0 .55rem .15rem #fcdc84;
+    }
+    & .board-controls {
+      z-index: 3;
+      top: 1.46rem;
+      right: 4.7rem;
+      gap: 1.44rem;
+    }
+    & .board-options { position: relative; display: flex; }
+    & .options-toggle {
+      display: grid;
+      place-items: center;
+      width: 3.3rem;
+      height: 3.3rem;
+      border-radius: 50%;
+      color: #35405a;
+      background: #f4e9d4;
+      box-shadow: inset 0 0 0 .23rem #a78a67, inset 0 0 0 .34rem #e3d0aa, 0 .18rem .35rem #24160d75;
+      cursor: pointer;
+      position: relative;
+    }
+    & .options-toggle[aria-expanded="true"] { color: #865939; background: #fff1b3; }
+    & .options-dismiss { display: block; position: fixed; inset: 0; background: #080f1c33; }
+    & .options-list {
+      position: absolute;
+      display: none;
+      right: 0;
+      top: calc(100% + .7rem);
+      padding: .75rem;
+      gap: .85rem;
+      border: .1rem solid #b89866;
+      background: #2d3543f5;
+      border-radius: .85rem;
+      box-shadow: 0 .25rem 1rem #12141d70;
+    }
+    & .board-options[data-open="yes"] .options-list { display: flex; }
+    & .declare-end-marker .round-action {
+      position: relative;
+      width: 2.43rem;
+      height: 2.43rem;
+      border: .1rem solid #f7d87f;
+      background: radial-gradient(circle, #ffdb76, #dea242);
+      box-shadow: inset 0 0 0 .13rem #9c672c, 0 0 .35rem #ffdf8199;
+    }
+    & .declare-end-marker .round-action::before {
+      content: "";
+      position: absolute;
+      inset: 27%;
+      background: center / contain no-repeat url("./board-art/hourglass.svg");
+    }
+    & .round-action[aria-expanded="true"] {
+      box-shadow: inset 0 0 0 .13rem #9c672c, 0 0 .56rem .1rem #ffcc56;
+    }
+    & .declare-end-marker .round-first {
+      border-radius: 1rem;
+      background: #37271ce8;
+      border-color: #c59b60;
+      color: #ffe8bb;
+      padding-inline: .9rem;
+    }
+    & .round-confirm:active { filter: brightness(1.12); }
+    & .round-action:active { filter: brightness(1.3); }
+    & .round-number[data-button] {
+      translate: -2.75rem 0;
+      padding: .16rem .24rem;
+      border-radius: .3rem;
+      background: #37271cbd;
+      color: #f9df9b;
+      font-size: .62rem;
+    }
+    & .history-backdrop { background-color: #13233113; }
+    & :is(.history-panel-bg, .history-detail) {
+      & img[src$="/SwitchActiveHistoryIcon.svg.webp"] { content: url("./board-art/matched/history-replace.webp"); }
+      & img[src$="/TriggerIcon.svg.webp"] { content: url("./board-art/matched/history-trigger.webp"); }
+      & img[src$="/TuningIcon.svg.webp"] { content: url("./board-art/matched/history-tuning.webp"); }
+      & img[src$="/DefeatedPreviewIcon.svg.webp"] { content: url("./board-art/matched/history-death.webp"); }
+      & img[src$="/RevivePreviewIcon.svg.webp"] { content: url("./board-art/matched/history-revive.webp"); }
+      & img[src$="/CardbackNormal.svg.webp"] { content: url("./board-art/matched/navy.webp"); }
+    }
+    & [data-count-area] > div {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: none;
+      &::before {
+        content: "";
+        position: absolute;
+        inset: -12%;
+        background: center / contain no-repeat url("./board-art/matched/number-self.webp");
+        rotate: var(--count-direction, 0deg);
+      }
+      & > span { position: relative; color: white; text-shadow: 0 1px 2px #241f1a; }
+    }
+    & [data-count-area^="opp"] > div::before { background-image: url("./board-art/matched/number-opp.webp"); }
+    & [data-count-area="oppHand"], & [data-count-area="oppPile"] { --count-direction: 90deg; }
+    & [data-count-area="myHand"], & [data-count-area="myPile"] { --count-direction: -90deg; }
+    & .history-heading {
+      font-size: 1rem;
+      padding-inline: .95rem;
+      border-bottom: .1rem double #49556c;
+    }
+    & .history-heading button {
+      width: 1.85rem;
+      height: 1.85rem;
+      font-weight: 900;
+      box-shadow: inset 0 0 0 .13rem #958e85;
+    }
+    & .history-panel-bg > .history-scrollbar { padding: .3rem .62rem .25rem .7rem; }
+    & .history-block { height: 8rem; border-radius: .21rem; }
+    & .history-block > :first-child { padding-inline: .4rem; }
+    & .history-block > :first-child::after {
+      content: "";
+      width: 1rem;
+      height: 1rem;
+      flex-shrink: 0;
+      opacity: .43;
+      background: var(--text-color);
+      mask: url("./board-art/inspect.svg") center / contain no-repeat;
+    }
+    & .history-detail {
+      width: 22.8rem;
+      max-height: calc(100% - 1.7rem);
+      margin: .85rem 22.6rem 0 0;
+      align-self: start;
+      padding: .75rem;
+      border-radius: .45rem;
+      background: #2e3541fa;
+      box-shadow: inset 0 0 0 .12rem #424c5e, 0 .24rem .6rem #07151c55;
+      overflow-y: auto;
+    }
+    & .history-panel-bg {
+      width: 20rem;
+      margin-right: 2.25rem;
+      background-color: #303644;
+      border-left: 1px solid #c9b08170;
+      box-shadow: -.45rem 0 1rem #10172250;
+    }
+    & .player-ribbon {
+      --rim: #d5aa6d;
+      --edge: #f8e5b5;
+      --ink: #6f4c2c;
+      --gloss: #f1b967;
+      --status: #f2ce96;
+      margin-left: .02rem;
+      width: 12.1rem;
+      height: 3rem;
+      grid-template-columns: 3rem 7.05rem 2rem;
+      align-items: center;
+      filter: drop-shadow(0 .13rem .16rem #14120d66);
+    }
+    & .player-banner[data-opp] .player-ribbon {
+      --rim: #6b8bad;
+      --edge: #c1daff;
+      --ink: #2d4566;
+      --gloss: #5b81ae;
+      --status: #abc9ed;
+    }
+    & .player-ribbon .playerinfo-box {
+      height: 1.4rem;
+      align-self: start;
+      margin: .2rem 1.8rem 0 .9rem;
+      border: .06rem solid var(--rim);
+      border-radius: 1rem .2rem 1.5rem .4rem;
+      mask: none;
+      background:
+        radial-gradient(ellipse 1.1rem .48rem at 92% 2%, transparent 55%, #45312335 59% 86%, transparent 90%),
+        radial-gradient(ellipse 1.6rem .8rem at 83% 108%, transparent 50%, #ffffff18 54% 73%, transparent 77%),
+        linear-gradient(105deg, var(--ink), var(--gloss) 43%, var(--ink) 100%);
+      box-shadow: inset 0 -.055rem #ffffff38;
+    }
+    & .avatar-rim {
+      position: relative;
+      width: 2.7rem;
+      height: 2.7rem;
+      background: var(--ink);
+      border: .16rem solid var(--rim);
+      box-shadow: 0 0 0 .09rem var(--rim), inset 0 0 0 .14rem var(--ink), inset 0 0 0 .21rem var(--edge);
+    }
+    & .avatar-rim::before {
+      content: "";
+      color: var(--edge);
+      position: absolute;
+      right: 94%;
+      top: 50%;
+      translate: 0 -50%;
+      width: 1.15rem;
+      height: 1.95rem;
+      background: var(--rim);
+      clip-path: polygon(100% 0,100% 96%,68% 86%,55% 97%,51% 71%,66% 51%,30% 65%,0 58%,29% 49%,62% 25%);
+    }
+    & .player-banner[data-acting] .avatar-rim::after {
+      content: "✦";
+      position: absolute;
+      right: 103%; top: 50%; translate: 0 -50%;
+      font: 1.12rem/1 serif;
+      color: var(--edge);
+      text-shadow: 0 0 .22rem var(--gloss);
+    }
+    & .player-ribbon :is(.legend-ready, .legend-spent) { translate: 0 -.07rem; }
+    & .player-ribbon img.legend-ready { content: url("./board-art/turn/legend.webp"); }
+    & .player-banner .info-dice-count { scale: .81; translate: .05rem -.07rem; }
+    & .player-banner[data-opp] .info-dice-count { translate: .05rem .1rem; }
+    & .player-banner[data-acting] .info-dice-count { filter: drop-shadow(0 0 .22rem var(--turn-glow, #ffbb60)); }
+    & .player-banner[data-opp] { --turn-glow: #8ac5ff; }
+    & .player-banner[data-ended] .playerinfo-box { filter: saturate(.48); }
+    & .player-banner[data-ended] .player-activity { color: #ede2c8; }
+    & .player-avatar { position: relative; width: 1.95rem; height: 1.95rem; }
+    & .player-name, & .player-activity {
+      margin: 0 0 0 .25rem;
+      font-weight: 700;
+      text-shadow: 0 .07rem .11rem #22190c77;
+    }
+    & .player-name { font-size: .78rem; line-height: 1.38rem; }
+    & .player-activity { height: 1.03rem; color: var(--status); font-size: .54rem; }
+    & .dice-bar-my {
+      translate: -2.3rem -.35rem;
+      background: none;
+      box-shadow: none;
+      row-gap: .65rem;
+    }
+    & .dice-bar-my .dice-total {
+      width: 2.48rem;
+      height: 2.48rem;
+      background: radial-gradient(circle, #87603c 30%, #4f331f);
+      border: .12rem solid #ffe6a2;
+      box-shadow: 0 0 .7rem #efa338aa, inset 0 0 0 .14rem #b9854d;
+      margin-bottom: .48rem;
+    }
+    & .dice-bar-my[data-long-rail="yes"] {
+      row-gap: .12rem;
+      transform-origin: top center;
+      scale: min(1, calc(28 / (3.5 + var(--rail-count) * 1.87)));
+    }
+    & .dice-panel[data-state="visible"] {
+      width: 19rem;
+      max-width: 19rem;
+      padding-right: 5.1rem;
+      background: linear-gradient(90deg, transparent 8%, #c6ae84 8.5%, #957d5fef 9%, #614223e8 27%, #604124e8 96%, transparent);
+      mask-image: linear-gradient(transparent 12%, black 20% 82%, transparent 91%);
+    }
+    & .dice-panel[data-state="wrapped"] {
+      width: 10.5rem;
+      padding-right: 0;
+      background: none;
+      pointer-events: none;
+    }
+    & .dice-panel[data-state="wrapped"] .dice-fold {
+      pointer-events: auto;
+      width: 3.3rem;
+      height: 4rem;
+      background: #614223cc;
+      border-radius: 50%;
+    }
+    & .dice-panel[data-state="visible"] .dice-fold {
+      flex: 0 0 3rem;
+      height: 3.8rem;
+      border-radius: 50% 0 0 50%;
+      font-size: 1.85rem;
+      background: linear-gradient(90deg, #907650, #927c5d00);
+      text-shadow: 0 0 .45rem #ffb748;
+    }
+    /* eb, 2560×1152: column/row pitch ≈131/134; centre ≈2273,512.
+       Preserve dynamic row compression and the original fold hit area. */
+    & .dice-panel[data-state="visible"] .payment-grid {
+      --side: min(4.85rem, calc((20.7rem + .18rem) / var(--dice-rows) - .18rem));
+      width: auto;
+      gap: .18rem .1rem;
+      margin-bottom: 4.8rem;
+      translate: -.22rem 0;
+      grid-template-columns: repeat(2, var(--side));
+      & img[src$="/DiceCryoS.svg.webp"] { content: url("./board-art/payment/cryo.webp"); }
+      & img[src$="/DiceHydroS.svg.webp"] { content: url("./board-art/payment/hydro.webp"); }
+      & img[src$="/DicePyroS.svg.webp"] { content: url("./board-art/payment/pyro.webp"); }
+      & img[src$="/DiceElectroS.svg.webp"] { content: url("./board-art/payment/electro.webp"); }
+      & img[src$="/DiceAnemoS.svg.webp"] { content: url("./board-art/payment/anemo.webp"); }
+      & img[src$="/DiceGeoS.svg.webp"] { content: url("./board-art/payment/geo.webp"); }
+      & img[src$="/DiceDendroS.svg.webp"] { content: url("./board-art/payment/dendro.webp"); }
+      & img[src$="/SelectingDice.svg.webp"] { visibility: hidden; }
+    }
+    & .payment-grid > [data-payment-selected] {
+      margin: 0;
+      width: var(--side);
+      height: var(--side);
+      max-width: none;
+      max-height: none;
+      position: relative;
+    }
+    & .payment-grid > [data-payment-selected="yes"] {
+      filter: drop-shadow(0 0 .36rem #ff9a4299);
+      & img { filter: brightness(1.28) saturate(1.25); }
+    }
+    & .payment-grid > [data-payment-selected="yes"]::after {
+      content: "";
+      position: absolute;
+      inset: -3%;
+      pointer-events: none;
+      background: #ffba69;
+      clip-path: polygon(50% 0,94% 25%,94% 75%,50% 100%,6% 75%,6% 25%,50% 0,50% 7%,12% 29%,12% 71%,50% 93%,88% 71%,88% 29%,50% 7%);
+    }
+    & .current-turn-hint {
+      color: #f4e7cd;
+      background: #423122db;
+      font-size: 1.14rem;
+      line-height: 2.15rem;
+      height: 2.15rem;
+      padding-inline: .84rem;
+    }
+    & .current-turn-hint::before { content: "✧"; margin-right: .4rem; color: #ffd478; }
+    & .function-button {
+      width: 2.95rem;
+      height: 2.95rem;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 .2rem #a58965, inset 0 0 0 .32rem #ecd5ae, 0 .16rem .3rem #20190c80;
+    }
+    & .function-button > * { width: 74%; height: 74%; }
+    & .player-skills {
+      transform-origin: right bottom;
+      /* Keep the four-round size through four buttons. A six-button row
+         would otherwise cover the rightmost character at 20:9. */
+      scale: min(1.32, calc(5.65 / max(1, var(--skill-count, 1))));
+      translate: -5.6rem -1.25rem;
+      gap: .45rem;
+      transition: opacity 150ms ease, translate 150ms ease;
+    }
+    & .player-skills .skill-button:not([data-disabled]) .skill-button-icon {
+      filter: brightness(1.24) drop-shadow(0 0 .08rem #ffdd9255);
+    }
+    & .player-skills .skill-button:not([data-disabled]) .skill-button-bg {
+      filter: saturate(1.3) brightness(1.06);
+    }
+    & [data-dark].contain-strict { margin-inline-start: 4rem; }
+    & .gi-tcg-card-data-viewer {
+      --card-width: 10.65em;
+      --panel-width: 16.9em;
+      --panel-background-color: #2b3340f7;
+      --panel-border-color: #424d60;
+      --item-border-color: #465366;
+      --text-color-content: #d8d9db;
+      --item-background-color: #212832;
+      gap: .85em;
+    }
+    & .gi-tcg-card-data-viewer .card-panel {
+      padding: .7em .75em;
+      border-radius: .55em .55em .25em .25em;
+      box-shadow: inset 0 0 0 .14em #252b37, inset 0 0 0 .21em #49546873, 0 .18em .55em #0005;
+    }
+    & .gi-tcg-card-data-viewer .card-name { font-size: 1.42em; }
+    & .gi-tcg-card-data-viewer .card-tag {
+      color: #c2cfe1;
+      background: #354155;
+      border-radius: .4em;
+    }
+    & .gi-tcg-card-data-viewer .skill-header { min-height: 3.85em; }
+    & .gi-tcg-card-data-viewer .skill-name { font-weight: 600; }
+    & .gi-tcg-card-data-viewer details > .skill-header::after {
+      content: "⌄";
+      margin-left: auto;
+      border-radius: 50%;
+      background: #374252;
+      color: #adbbd1;
+      width: 1.15em;
+      line-height: 1.15em;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    & .gi-tcg-card-data-viewer details[open] > .skill-header::after { rotate: 180deg; }
+    &[data-inspecting="skill"] .gi-tcg-card-data-viewer { --panel-width: 17.35em; }
+    /* Reference 28 / eb: 478px wide panel, 130px skill pitch at 1152px high.
+       Restrict to live inspection, not history or the standalone card library. */
+    &:is([data-inspecting="character"], [data-inspecting="skill"], [data-inspecting="card"], [data-inspecting="entity"]) [data-dark].contain-strict {
+      margin-top: 2.18rem;
+      padding-top: .9rem;
+      margin-inline-start: 2.55rem;
+      padding-left: 1.4rem;
+      & > .gi-tcg-card-data-viewer {
+        --panel-width: 16.8em;
+        gap: 1.15em;
+        & .card-face { position: relative; margin-top: .25em; }
+        & .portrait-stats { display: block; position: absolute; inset: 0; }
+        & .portrait-health {
+          position: absolute;
+          left: -10%; top: -6%; width: 38%; height: 26%;
+          display: grid; place-items: center;
+          background: center / contain no-repeat url("./board-art/status/health.webp");
+          font: bold 2.28em/1 Georgia, serif;
+          color: white; paint-order: stroke fill; -webkit-text-stroke: .08em #523e28;
+        }
+        & .portrait-energy {
+          position: absolute; top: 7%; right: -8%; width: 18%;
+          & span { display: block; aspect-ratio: 1; background: center / contain no-repeat url("./board-art/status/star.webp"); }
+          & [data-charged="yes"] { background-image: url("./board-art/status/light.webp"), url("./board-art/status/star.webp"); }
+        }
+        & .card-panel:has(> .viewer-info) {
+          padding: .9em .8em;
+          overscroll-behavior: contain;
+          & .card-name { padding-right: 1.35em; margin-bottom: .2em; }
+          & .viewer-info {
+            display: grid; place-items: center; position: absolute; z-index: 1;
+            top: .48em; right: .45em; width: 2em; height: 2em;
+            color: #aebed2; background: #334052; border-radius: 50%; cursor: pointer;
+            &[aria-pressed="true"] { color: #ffe7ac; }
+          }
+          & .skill-entry { flex-shrink: 0; }
+          & .skill-entry > .skill-header {
+            padding: .2em .35em; gap: .3em;
+            & .skill-icon { width: 2.85em; height: 2.85em; mask-size: contain; }
+            & .skill-icon + div { min-width: 0; overflow-wrap: anywhere; }
+            & .skill-type:has(+ .grid) { display: none; }
+            & .skill-name + div { flex-wrap: wrap; }
+            & .grid > img { width: 1.8em; height: 1.8em; }
+            & .play-cost { font-size: 1.07em; line-height: 1; translate: 0 .13em; }
+          }
+          & .skill-entry:has(.skill-type + .grid) .expanded-skill-type {
+            display: block; color: var(--text-color-h3); font-weight: bold;
+            font-size: 1.1em; margin-bottom: .24em;
+          }
+        }
+        &[data-numbers="no"] .card-panel:has(> .viewer-info) .id-box { display: none; }
+        &[data-numbers="no"]:has(.portrait-energy) .card-info { display: none; }
+      }
+    }
+    &[data-inspecting="skill"] [data-dark].contain-strict {
+      margin-inline-start: 2.45rem;
+      & .skill-entry > .skill-header::after { margin-right: 1.85em; }
+    }
+    &[data-opening-select="yes"][data-inspecting="character"] .contain-strict .card-panel {
+      max-height: 66%;
+    }
+    /* A raised 3D card can still lose hit testing to the later backdrop.
+       Only elevate legal targets, never the entire character or entity layer. */
+    &:is([data-card-targeting="yes"], [data-skill-payment="yes"]) {
+      & .transition-transform:has(> .character-face[data-clickable]),
+      & .entity[data-clickable]:not([data-disposing]) { z-index: 1; }
+    }
+    &:is([data-skill-payment="yes"], [data-tuning-payment="yes"], [data-card-targeting="yes"]) {
+      & .player-banner, & .declare-end-marker { visibility: hidden; }
+      & .board-controls > .function-button, & .board-options { display: none; }
+      & .cancel-payment {
+        display: grid;
+        place-items: center;
+        width: 3.3rem;
+        height: 3.3rem;
+        border-radius: 50%;
+        background: #f2e8d7;
+        color: #3b445d;
+        font: bold 2.65rem/1 sans-serif;
+        box-shadow: inset 0 0 0 .24rem #a58461, inset 0 0 0 .37rem #e4cda7, 0 .1rem .4rem #130e0955;
+      }
+      & .cancel-payment:active { background: #ffcc83; }
+      & .skill-wrap[open] .skill-header { border-bottom: .08rem solid #596373; }
+      & .description { line-height: 1.53; }
+      & .bottom-hint { margin-top: 0; align-self: end; margin-bottom: 1.55rem; }
+    }
+    &[data-opening-select="yes"] {
+      & .player-banner, & .declare-end-marker { visibility: hidden; }
+      & .player-skills { translate: -5.72rem -1.64rem; }
+      & .action-hint {
+        position: relative;
+        mask-image: none;
+        border: .1rem solid #d0b996;
+        box-shadow: inset 0 0 0 .09rem #fff5df, 0 .12rem .25rem #28170766;
+        width: max-content;
+        min-width: 5.4rem;
+        padding: .33rem .65rem;
+        height: auto;
+        justify-self: end;
+        align-self: end;
+        margin: 0 2.6rem 5.55rem 0;
+        color: #3b4150;
+        background: #f4e7cd;
+        border-radius: .78rem;
+      }
+      & .action-hint::after {
+        content: "";
+        position: absolute;
+        left: calc(50% - .32rem);
+        bottom: -.33rem;
+        width: .64rem;
+        height: .64rem;
+        background: #f4e7cd;
+        rotate: 45deg;
+      }
+    }
+  }
+}

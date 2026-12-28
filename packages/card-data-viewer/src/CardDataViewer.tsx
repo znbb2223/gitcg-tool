@@ -114,12 +114,30 @@ function CardDataViewer(props: CardDataViewerProps) {
     ) && ["equipment", "status", "equipAndStatus"].includes(type);
 
   const [explainKeyword, setExplainKeyword] = createSignal<number | null>(null);
+  const [showNumbers, setShowNumbers] = createSignal(false);
+  const InfoButton = () => (
+    <button
+      type="button"
+      class="viewer-info"
+      aria-label="数值、标签与编号"
+      aria-pressed={showNumbers() ? "true" : "false"}
+      onClick={() => setShowNumbers((v) => !v)}
+    >
+      ⓘ
+    </button>
+  );
+  const portrait = createMemo(() => {
+    const input = grouped().character?.[0];
+    return input?.from === "state" && input.definitionId === props.mainImageDefId
+      ? input.state as PbCharacterState
+      : null;
+  });
   const onRequestExplain = (definitionId: number | null) => {
     setExplainKeyword((prev) => (prev === definitionId ? null : definitionId));
   };
 
   return (
-    <div class="gi-tcg-card-data-viewer reset">
+    <div class="gi-tcg-card-data-viewer reset" data-numbers={showNumbers() ? "yes" : "no"}>
       <Errored
         fallback={(err, reset) => (
           <div class="card-panel">
@@ -132,11 +150,12 @@ function CardDataViewer(props: CardDataViewerProps) {
         )}
       >
         <Show when={props.mainImageDefId}>
-          {(id) => <CardFace defId={id()} />}
+          {(id) => <CardFace defId={id()} character={portrait()} />}
         </Show>
         <For each={grouped().character}>
           {(input) => (
             <div class="card-panel">
+              <InfoButton />
               <Character input={input} onRequestExplain={onRequestExplain} />
             </div>
           )}
@@ -144,12 +163,16 @@ function CardDataViewer(props: CardDataViewerProps) {
         <For each={[...(grouped().card ?? []), ...(grouped().entity ?? [])]}>
           {(input) => (
             <div class="card-panel">
+              <InfoButton />
               <ActionCard input={input} onRequestExplain={onRequestExplain} />
             </div>
           )}
         </For>
         <Show when={subEntities().length}>
           <div class="card-panel">
+            <Show when={grouped().skill?.length}>
+              <InfoButton />
+            </Show>
             <div class="flex flex-col gap-[0.5em]">
               <For each={subEntities()}>
                 {(entity) => (
