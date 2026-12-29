@@ -1044,13 +1044,13 @@ function renderSummary(children: HistoryChildren[]): SummaryShot[] {
       inner: INNER_MAP[type],
       innerValue:
         type === "damage"
-          ? makeValue(list, "damageSum", "more")
+          ? list[0].damageSum
           : type === "heal"
             ? makeValue(list, "healSum", "more")
             : void 0,
       innerValueSpecial:
         type === "damage"
-          ? makeValue(list, "defeated", void 0)
+          ? list[0].defeated
           : type === "heal"
             ? makeValue(list, "revive", void 0)
             : void 0,
@@ -1418,10 +1418,10 @@ const renderHistoryBlock = (block: HistoryDetailBlock) => {
         content: {
           opp: opp(block.who),
           imageId: block.cardDefinitionId,
-          name: renderName(block.cardDefinitionId),
-          content: (
+          name: block.cardDefinitionId?renderName(block.cardDefinitionId):'???',
+          content: block.cardDefinitionId?(
             <CardDescriptionPart cardDefinitionId={block.cardDefinitionId} />
-          ),
+          ):'???',
         },
         summary: renderSummary(block.children),
       };
@@ -1874,9 +1874,14 @@ export interface HistoryPanelProps {
 }
 
 export function HistoryPanel(props: HistoryPanelProps) {
-  const [selectedBlock, setSelectedBlock] = createSignal<HistoryBlock | null>(
-    null,
-  );
+  const [selection, select] = createSignal<{block:HistoryBlock;index:number}|null>(null);
+  const setSelectedBlock=(block:HistoryBlock|null)=>select(block?{block,index:props.history.indexOf(block)}:null);
+  const selectedBlock=()=>{
+    const item=selection();
+    if(!item){return null;}
+    const current=props.history[item.index];
+    return current && current.type===item.block.type && ('who' in current?current.who:null)===('who' in item.block?item.block.who:null)?current:null;
+  };
   const [keepScrollingBottom, setKeepScrollingBottom] = createSignal(true);
   const [showBackToBottom, setShowBackToBottom] = createSignal(false);
   let scrollRef!: HTMLDivElement;
@@ -1897,6 +1902,7 @@ export function HistoryPanel(props: HistoryPanelProps) {
   createEffect(
     () => props.history.at(-1),
     () => {
+      if(selection()&&!selectedBlock()){setSelectedBlock(null);}
       if (keepScrollingBottom()) {
         scrollToBottom("instant");
       }
@@ -2006,10 +2012,10 @@ function HistoryBlockDetailPanel(props: {
             </div>
           </div>
         </Show>
-        <For each={props.block.children}>
+        <For keyed={false} each={props.block.children}>
           {(child) => {
             const childData = createMemo(() =>
-              renderHistoryChild(child, renderBlock().callerId),
+              renderHistoryChild(child(), renderBlock().callerId),
             );
             return (
               <Errored fallback={null}>

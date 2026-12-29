@@ -27,6 +27,7 @@ import {
   createRpcResponse,
   type Action,
   type ActionRequest,
+  type PbDiceType,
   type RpcRequest,
   type RpcResponse,
 } from "@gi-tcg/typings";
@@ -36,15 +37,22 @@ import {
   createCardEntity,
   deserializeGameStateLog,
   serializeGameStateLog,
-  type EntityDefinition,
+  exposeState,
+  type PlayerState,
   type EntityState,
   type GameState,
 } from "@gi-tcg/core";
 import type { GameData } from "@gi-tcg/core/data";
-import { costWeight } from "./evaluate";
+import { decisionActions, decisionLog, decisionState } from "./observation";
+import { readPosition } from "./position";
+import { planPayments } from "./payment";
+import { isPayable, createAi } from "./player";
+import { costWeight, scoreActions } from "./evaluate";
 import { DECK_LIBRARY, type LibraryDeck } from "./data/deck-library";
+import { identityOf } from "./deck-identity";
+import { poolOf } from "./pools";
 import { memoryKey, type DecisionMemory } from "./memory";
-import { valueOf, type ValueOptions } from "./value";
+import { getValueOptions, valueOf, type ValueOptions } from "./value";
 
 export interface SearchCandidateStat {
   index: number;
@@ -53,6 +61,7 @@ export interface SearchCandidateStat {
   wins: number;
   losses: number;
   draws: number;
+  cutoffs: number;
   /** 平均得分：胜 +1 / 平 0 / 负 -1（截断的线用局面评估代替） */
   average: number;
   /** 候选的静态启发式分，用于平手时排序 */
@@ -66,6 +75,8 @@ export interface SearchOptions {
   state: GameState;
   /** 思考预算，毫秒 */
   budgetMs: number;
+  /** Evaluation only: equal sample count per candidate, independent of clock speed. */
+  worldsPerCandidate?: number;
   /** 随机源：推演策略的抖动，以及候选顺序 */
   rng?: () => number;
   /** 最多尝试几个候选动作 */
@@ -84,11 +95,9 @@ export interface SearchOptions {
   perfectInformation?: boolean;
   /** 启发式先验分（index → score），用于融合排序与剪枝 */
   heuristicScores?: Map<number, number>;
-  /**
-   * A 方案：不确定性化时连"对手这 30 张是什么"也不读，按牌组库先验猜一副牌。
-   * 默认 false（沿用真实牌的重新分配）；用来 A/B 量化"偷看牌库内容"带来的虚高。
-   */
+  /** Deprecated: only perfectInformation=true permits private data. */
   realisticHidden?: boolean;
+  cachedBudgetMs?: number;
   skipRolloutPreview?: boolean;
   /** 局面价值配置：查表 / 神经网络 / 旧版线性的开关 */
   valueOptions?: ValueOptions;
@@ -102,7 +111,7 @@ export interface DeterminizeOptions {
 
 export interface SearchResult {
   chosenActionIndex: number;
-  usedDice: DiceType[];
+  usedDice: PbDiceType[];
   candidates: SearchCandidateStat[];
   rollouts: number;
   elapsedMs: number;
@@ -112,235 +121,57 @@ export interface SearchResult {
   cached: boolean;
 }
 
-/** 推演到步数上限时用来中断引擎的哨兵错误 */
-class RolloutCutoff extends Error {}
-
-/** 静态排序：不看场上信息，只看这手牌/技能本身能造成什么 */
-function rawPriority(action: Action): number {
-  const summary = action.preview.reduce(
-    (acc, preview) => {
-      const mutation = preview.mutation;
-      if (mutation?.$case !== "damage" || mutation.value.healKind !== 0) {
-        return acc;
-      }
-      return {
-        damage: acc.damage + mutation.value.value,
-        kills: acc.kills + (mutation.value.causeDefeated ? 1 : 0),
-      };
-    },
-    { damage: 0, kills: 0 },
-  );
-  if (action.action?.$case === "declareEnd") {
-    return -1000;
-  }
-  return (
-    summary.damage * 1.1 +
-    summary.kills * 12 -
-    costWeight(action.requiredCost) * 0.12
-  );
+// Only the public lineup selects a pool, never the opponent's true deck.
+const candidatesByRules = new WeakMap<GameData, Map<string, LibraryDeck[]>>();
+const samplingDecks = DECK_LIBRARY.filter(d => poolOf(identityOf(d.characters,d.cards)) === "train");
+const genericIds = [...new Set(samplingDecks.flatMap(d => d.cards))].filter(id => id >= 332000 && id < 334000);
+function matchingDecks(data: GameData, enemy: PlayerState) {
+  const ids = enemy.characters.map(c => c.definition.id);
+  const key = ids.join(",");
+  const cache = candidatesByRules.get(data) ?? new Map<string, LibraryDeck[]>();
+  candidatesByRules.set(data, cache);
+  const cached = cache.get(key);
+  if (cached) { return cached; }
+  const exact = samplingDecks.filter(d => d.characters.join(",") === key);
+  const same = exact.length ? exact : samplingDecks.filter(d => d.characters.every(id => ids.includes(id)));
+  const pool = same.filter(d => d.cards.every(id => data.entities.has(id)));
+  cache.set(key,pool);
+  return pool;
 }
 
-/**
- * 隐藏信息处理：推演前把"我不知道的信息"重新随机化。
- *
- * 直接拿引擎内部状态推演会顺带看到对手手牌和双方牌堆顺序——那是作弊。
- * 所以每条线开始前：
- * - 对手的"手牌 + 牌堆"洗在一起重新发（只知道张数，不知道具体是哪几张）；
- * - 自己的牌堆也洗一遍（我们同样不知道下一抽）。
- * 这样搜索只用到"自己手牌 + 双方已公开的信息"。
- *
- * `realisticHidden` 打开时换成 A 方案：连"对手这 30 张到底是什么"也不看，
- * 按牌组库先验重新猜一副牌（见 {@link guessEnemyCards}）。
- */
-export function determinizeState(
-  state: GameState,
-  who: 0 | 1,
-  rng: () => number,
-  { realisticHidden = false }: DeterminizeOptions = {},
-): void {
-  const players = state.players as unknown as {
-    hands: EntityState[];
-    pile: EntityState[];
-  }[];
-  const enemyWho = who === 0 ? 1 : 0;
-  const enemy = players[enemyWho];
-  const handSize = enemy.hands.length;
-  if (realisticHidden) {
-    const guessed = guessEnemyCards(state, enemyWho, rng);
-    if (guessed !== null) {
-      enemy.hands = guessed.slice(0, handSize);
-      enemy.pile = guessed.slice(handSize);
-      shuffleInPlace(players[who].pile, rng);
-      return;
+/** Sample from a projected state. Initial decks are unordered knowledge, not future draws. */
+export function sampleWorld(view: GameState, who: 0 | 1, rng: () => number): GameState {
+  const random = 1 + Math.floor(rng() * 2147483646);
+  const world = {...view, iterators:{id:view.iterators.id,random},config:{...view.config,randomSeed:random}};
+  const sample = (p: PlayerState): PlayerState => {
+    const mine = p.who === who;
+    const decks = mine ? [] : matchingDecks(view.data,p);
+    const guess = decks.length ? decks[Math.floor(rng()*decks.length)] : null;
+    const initialPile = mine ? [...p.initialPile] : guess ? guess.cards.map(id => view.data.entities.get(id)!) :
+      // Unknown lineup: generic events only. Do not recover hidden cards even if no deck matches.
+      shuffle(genericIds.flatMap(id => {
+        const def = view.data.entities.get(id);
+        return def?.type === "eventCard" && id >= 332000 && id < 334000 ? [def] : [];
+      }),rng).slice(0,30);
+    if (!initialPile.length && (p.hands.length || p.pile.length)) { throw new Error("No simulation card pool"); }
+    const pool = [...initialPile];
+    const known = [...p.characters.flatMap(c => c.entities),...p.supports,...(mine ? p.hands : [])];
+    for (const card of known) {
+      const index = pool.findIndex(d => d.id === card.definition.id);
+      if (index >= 0) { pool.splice(index,1); }
     }
-  }
-  const pool = [...enemy.hands, ...enemy.pile];
-
-  // 按概率分布采样：便宜的、即打即用的牌更容易被留在手里
-  const weighted = pool.map((entity) => ({
-    entity,
-    weight: handLikelihood(entity.definition),
-  }));
-  const hand: EntityState[] = [];
-  for (let i = 0; i < handSize && weighted.length > 0; i++) {
-    const total = weighted.reduce((sum, item) => sum + item.weight, 0);
-    let target = rng() * total;
-    const index = weighted.findIndex((item) => {
-      target -= item.weight;
-      return target <= 0;
-    });
-    const [picked] = weighted.splice(Math.max(index, 0), 1);
-    hand.push(picked.entity);
-  }
-  enemy.hands = hand;
-  enemy.pile = shuffle([...weighted.map((item) => item.entity)], rng);
-  shuffleInPlace(players[who].pile, rng);
+    shuffleInPlace(pool,rng);
+    const draw = () => createCardEntity(world, (pool.pop() ?? initialPile[Math.floor(rng()*initialPile.length)]).id);
+    const hands = mine ? p.hands : Array.from({length:p.hands.length}, draw);
+    const pile = Array.from({length:p.pile.length}, draw);
+    const dice = mine || view.config.publicDice ? p.dice : p.dice.map(() => (1 + Math.floor(rng()*8)) as DiceType);
+    return {...p, initialPile, hands, pile, dice};
+  };
+  return {...world,players:[sample(view.players[0]),sample(view.players[1])]};
 }
 
-/** 一副牌里同名卡最多几张（官方组卡规则） */
-const MAX_CARD_COPIES = 2;
-
-/**
- * 角色组合 → 牌组库里同组合套牌的卡牌先验。
- *
- * 只用公开信息（对手站在台上的三个角色），与对手手牌无关，所以可以缓存：
- * 同一局里每次推演都能复用，只需要按"已经露出来的牌"扣张数。
- */
-const deckCardPriorCache = new Map<
-  string,
-  readonly { definition: EntityDefinition; weight: number }[]
->();
-
-function deckCardPrior(state: GameState, who: 0 | 1) {
-  const characters = state.players[who].characters.map(
-    (character) => character.definition.id,
-  );
-  const key = [...characters].sort((a, b) => a - b).join(",");
-  const cached = deckCardPriorCache.get(key);
-  if (cached) {
-    return cached;
-  }
-  const sharedCharacters = (deck: LibraryDeck) =>
-    deck.characters.filter((id) => characters.includes(id)).length;
-  const sameCharacters = (deck: LibraryDeck) =>
-    characters.length === deck.characters.length &&
-    characters.every((id) => deck.characters.includes(id));
-  // 先找完全同队的三套牌；没有再放宽到共用两个角色、一个角色
-  const exact = DECK_LIBRARY.filter(sameCharacters);
-  const sharedTwo = DECK_LIBRARY.filter(
-    (deck) => sharedCharacters(deck) >= 2,
-  );
-  const decks =
-    exact.length > 0
-      ? exact
-      : sharedTwo.length > 0
-        ? sharedTwo
-        : DECK_LIBRARY.filter((deck) => sharedCharacters(deck) >= 1);
-  const counts = new Map<number, number>();
-  for (const deck of decks) {
-    // 同一套牌里带两张只算一次"这套牌用它"，真正带几张由权重外的张数上限管
-    for (const cardId of new Set(deck.cards)) {
-      counts.set(cardId, (counts.get(cardId) ?? 0) + 1);
-    }
-  }
-  const prior = [...counts]
-    .flatMap(([id, weight]) => {
-      const definition = state.data.entities.get(id);
-      return definition ? [{ definition, weight }] : [];
-    })
-    .sort((a, b) => b.weight - a.weight);
-  deckCardPriorCache.set(key, prior);
-  return prior;
-}
-
-/**
- * 猜对手剩下的牌（手牌 + 牌堆），张数与真实张数一致。
- *
- * 只用公开信息：对手三个角色（→ 牌组库先验）、场上已经露出的牌（→ 扣张数）。
- * 牌组库里凑不出任何候选时返回 null，调用方退回"洗真实牌"的老做法。
- */
-function guessEnemyCards(
-  state: GameState,
-  who: 0 | 1,
-  rng: () => number,
-): EntityState[] | null {
-  const prior = deckCardPrior(state, who);
-  if (prior.length === 0) {
-    return null;
-  }
-  const player = state.players[who];
-  // 已经露过面的牌：场上实体 + 本次结算里被移除的牌，都算对手已经打出来过
-  const played = new Map<number, number>();
-  const visible = [
-    ...player.characters.flatMap((character) => character.entities),
-    ...player.supports,
-    ...player.summons,
-    ...player.combatStatuses,
-    ...player.removedEntities,
-  ];
-  for (const entity of visible) {
-    const id = entity.definition.id;
-    played.set(id, (played.get(id) ?? 0) + 1);
-  }
-  const pool = prior.flatMap(({ definition, weight }) => {
-    const copies = MAX_CARD_COPIES - (played.get(definition.id) ?? 0);
-    return copies > 0 ? [{ definition, weight, copies }] : [];
-  });
-  if (pool.length === 0) {
-    return null;
-  }
-  const handSize = player.hands.length;
-  const count = handSize + player.pile.length;
-  const remaining = pool.map((item) => ({ ...item }));
-  const picked: EntityState[] = [];
-  for (let i = 0; i < count; i++) {
-    if (remaining.length === 0) {
-      // 牌组库先验凑不够真实张数（罕见）：放宽同名张数限制继续猜
-      remaining.push(...pool.map((item) => ({ ...item })));
-    }
-    // 手牌按"留在手里"的似然加权，牌堆只按牌组先验
-    const inHand = i < handSize;
-    const weightOf = (item: (typeof remaining)[number]) =>
-      inHand ? item.weight * handLikelihood(item.definition) : item.weight;
-    const total = remaining.reduce((sum, item) => sum + weightOf(item), 0);
-    let target = rng() * total;
-    const index = Math.max(
-      remaining.findIndex((item) => {
-        target -= weightOf(item);
-        return target <= 0;
-      }),
-      0,
-    );
-    const item = remaining[index];
-    picked.push(createCardEntity(state, item.definition.id));
-    item.copies -= 1;
-    if (item.copies <= 0) {
-      remaining.splice(index, 1);
-    }
-  }
-  return picked;
-}
-
-/**
- * 一张牌"还在对手手里"的先验权重。
- * 用的是公开信息：牌的类别与费用（打不出去的高费牌更容易被留在手里等时机）。
- */
-function handLikelihood(definition: EntityDefinition): number {
-  const cost = definition.skills?.[0]?.initiativeSkillConfig?.requiredCost;
-  let total = 0;
-  if (cost) {
-    for (const [, count] of cost) {
-      total += count;
-    }
-  }
-  const costBonus = total <= 1 ? 1.45 : total <= 2 ? 1.15 : 0.85;
-  const typeBonus =
-    definition.type === "eventCard"
-      ? 1.1
-      : definition.type === "equipment"
-        ? 1.0
-        : 0.95;
-  return costBonus * typeBonus;
+export function determinizeState(state: GameState, who: 0 | 1, rng: () => number, _options: DeterminizeOptions = {}) {
+  Object.assign(state, sampleWorld(decisionState(state,who),who,rng));
 }
 
 /** 32 位小 rng，给推演用 */
@@ -446,25 +277,6 @@ export function actionKey(action: Action): string {
   }
 }
 
-/** 指纹退化成"同一类动作"，用于目标 id 对不上的情况 */
-function actionFamily(action: Action): string {
-  const act = action.action;
-  switch (act?.$case) {
-    case "useSkill":
-      return `skill:${act.value.skillDefinitionId}`;
-    case "playCard":
-      return `card:${act.value.cardDefinitionId}`;
-    case "switchActive":
-      return "switch";
-    case "elementalTuning":
-      return "tune";
-    case "declareEnd":
-      return "end";
-    default:
-      return "unknown";
-  }
-}
-
 /**
  * 推演用的廉价策略：不读局面，只看请求本身。
  * 目标是快（约 5 ms 一个动作）而不是强——强的那部分交给搜索。
@@ -481,34 +293,21 @@ export function fastReply(
   }
   switch (payload.$case) {
     case "action": {
-      const actions = payload.value.action;
+      const actions = decisionActions(payload.value.action);
       if (pendingKey !== null) {
-        const exact = actions.findIndex((a) => actionKey(a) === pendingKey);
+        const exact = actions.findIndex((a) => isPayable(a) && actionKey(a) === pendingKey);
         if (exact >= 0) {
           return createRpcResponse("action", {
             chosenActionIndex: exact,
             usedDice: [...actions[exact].autoSelectedDice],
           });
         }
-        const family = actions.findIndex(
-          (a) => actionFamily(a) === pendingKey,
-        );
-        if (family >= 0) {
-          return createRpcResponse("action", {
-            chosenActionIndex: family,
-            usedDice: [...actions[family].autoSelectedDice],
-          });
-        }
+        throw new Error("Forced action unavailable");
       }
       const valid = actions.flatMap((action, index) =>
-        action.validity === ActionValidity.VALID ? [index] : [],
+        action.validity === ActionValidity.VALID && isPayable(action) ? [index] : [],
       );
-      if (valid.length === 0) {
-        return createRpcResponse("action", {
-          chosenActionIndex: 0,
-          usedDice: [],
-        });
-      }
+      if (!valid.length) { throw new Error("No payable reply"); }
       // 用抖动版的优先级做软最大化，保证不同的推演线不完全一样
       const best = valid.reduce((acc, index) => {
         const score = rolloutPriority(actions[index], ctx) + (rng() - 0.5) * 1.5;
@@ -597,22 +396,21 @@ export async function precomputeLine(
   const { who, data, state } = options;
   const budgetMs = options.budgetMs ?? 2000;
   const wanted = options.ourActionKey ?? null;
-  if (wanted === null) {
+  if (wanted === null || options.perfectInformation !== true) {
     return { recorded: false };
   }
   const serialized = JSON.stringify(
     serializeGameStateLog([{ state, canResume: true }]),
   );
   const restored = deserializeGameStateLog(data, JSON.parse(serialized))[0].state;
-  const game = new Game(restored, { silent: true, skipPreview: true });
+  const game = new Game(restored, { silent: true, skipPreview: true, resumeAtActionRequest: true });
   const rng = makeRng(Math.floor(Math.random() * 0x7fffffff));
   let forced = false;
-  let capturedState: GameState | null = null;
-  let capturedRequest: ActionRequest | null = null;
+  const captured: {state?: GameState; request?: ActionRequest} = {};
   for (const seat of [0, 1]) {
     game.players[seat].io = {
       notify: () => {},
-      rpc: (rpcRequest: RpcRequest) => {
+      rpc: async (rpcRequest: RpcRequest) => {
         if (rpcRequest.request?.$case === "action") {
           const body = rpcRequest.request.value;
           if (seat === who && !forced) {
@@ -626,10 +424,10 @@ export async function precomputeLine(
               });
             }
           }
-          if (seat === who && forced && capturedState === null) {
+          if (seat === who && forced && !captured.state) {
             // 再次轮到我方 → 这就是要预计算的局面
-            capturedState = game.state;
-            capturedRequest = rpcRequest.request.value;
+            captured.state = game.state;
+            captured.request = rpcRequest.request.value;
           }
         }
         return fastReply(rpcRequest, null, rng);
@@ -637,6 +435,7 @@ export async function precomputeLine(
     };
   }
   await game.start().catch(() => void 0);
+  const {state:capturedState,request:capturedRequest} = captured;
   if (!capturedState || !capturedRequest) {
     return { recorded: false };
   }
@@ -655,52 +454,19 @@ export async function precomputeLine(
   return { recorded: true };
 }
 
-/**
- * 出战角色的大招计划：还差几个同元素骰、能量够不够。
- * 大招不合法（NO_DICE）时它进不了候选，所以必须在「还能调和凑骰」的回合提前规划。
- */
-function burstPlanOf(
-  state: GameState,
-  who: 0 | 1,
-): { diceGap: number; energyFull: boolean; needed: Set<number> } | null {
-  const me = state.players[who];
-  const active = me.characters.find(
-    (character) => character.id === me.activeCharacterId,
-  );
-  const burst = active?.definition.skills?.find(
-    (skill) => skill.skillType === "burst",
-  );
-  const required = burst?.initiativeSkillConfig?.requiredCost;
-  if (!required) {
-    return null;
-  }
-  let diceNeed = 0;
-  let energyNeed = 0;
-  const needed = new Set<number>();
-  for (const [type, count] of required) {
-    if (type === DiceType.ENERGY) {
-      energyNeed += count;
-    } else {
-      diceNeed += count;
-      needed.add(type);
-    }
-  }
-  const matching = me.dice.filter(
-    (die) => needed.has(die) || die === DiceType.Omni,
-  ).length;
-  return {
-    diceGap: Math.max(0, diceNeed - matching),
-    energyFull: active.variables.energy >= Math.min(energyNeed, active.variables.maxEnergy),
-    needed,
-  };
-}
-
 export async function searchBestAction(
   request: ActionRequest,
   options: SearchOptions,
 ): Promise<SearchResult> {
   const startedAt = Date.now();
-  const { who, data, state, budgetMs } = options;
+  const { who, data, budgetMs } = options;
+  const open = options.perfectInformation === true;
+  const state = open ? options.state : decisionState(options.state,who);
+  const value = {...getValueOptions(),...options.valueOptions};
+  // Unversioned custom priors/tables/weights are not interchangeable with
+  // the default evaluator. Bypass reuse rather than guessing their identity.
+  const memory = open || value.table || value.nn || value.onSample || options.heuristicScores
+    ? undefined : options.memory;
   const rng = options.rng ?? Math.random;
   // 公共随机数：同一"推演序号"在所有候选上使用同一个种子，
   // 比较候选时面对的是同一批随机世界，方差小很多。
@@ -708,55 +474,51 @@ export async function searchBestAction(
   const maxCandidates = options.maxCandidates ?? 8;
   const maxActions = options.maxActions ?? 0;
   const log = options.log ?? (() => {});
-  const actions = request.action;
+  const input = open ? request.action : decisionActions(request.action);
+  const view = exposeState(who,state);
+  const actions = planPayments(readPosition(view,who,input),input);
 
   const validIndexes = actions.flatMap((action, index) =>
-    action.validity === ActionValidity.VALID ? [index] : [],
+    action.validity === ActionValidity.VALID && isPayable(action) ? [index] : [],
   );
-  // 大招计划：能量已满但缺骰子时，优先用元素调和凑骰；骰子够了就把大招顶上去
-  const playStateKey = JSON.stringify(serializeGameStateLog([{ state, canResume: true }]));
-  const cachedKey = lookupPrecomputed(playStateKey);
+  if (!validIndexes.length || state.phase !== "action" || state.currentTurn !== who) {
+    throw new Error("Not a playable action decision");
+  }
+  const serialized = decisionLog(state,who,true);
+  const worlds = options.worldsPerCandidate;
+  if (worlds !== undefined && (!Number.isSafeInteger(worlds) || worlds < 1 || !options.rng || options.memory)) {
+    throw new RangeError("Fixed search needs positive worlds, seeded RNG and no memory");
+  }
+  const cachedKey = open && worlds === undefined ? lookupPrecomputed(serialized) : null;
   const cachedIndex = cachedKey === null
     ? -1
     : actions.findIndex((action) => actionKey(action) === cachedKey);
   if (cachedIndex >= 0) {
     cacheHitCount += 1;
   }
-  const plan = options.burstPlan === false ? null : burstPlanOf(state, who);
-  const tuningBoost = plan && plan.energyFull && plan.diceGap > 0 ? 3.2 : 0;
-  const burstBoost = plan && plan.energyFull && plan.diceGap === 0 ? 3.5 : 0;
-  const priorOf = (index: number) => {
-    const action = actions[index];
-    const kind = action.action?.$case;
-    let bonus = 0;
-    if (index === cachedIndex) {
-      // 后台已经算过这一手：大概率是对的，顶到最前，但仍要跑搜索验证
-      bonus += 4;
-    }
-    if (tuningBoost > 0 && kind === "elementalTuning") {
-      bonus = tuningBoost;
-    } else if (burstBoost > 0 && kind === "useSkill") {
-      const skillId = action.action.value.skillDefinitionId;
-      const active = state.players[who].characters.find(
-        (character) => character.id === state.players[who].activeCharacterId,
-      );
-      const isBurst = active?.definition.skills?.some(
-        (skill) => skill.skillType === "burst" && skill.id === skillId,
-      );
-      if (isBurst) {
-        bonus = burstBoost;
-      }
-    }
-    return rawPriority(action) + bonus;
-  };
-  const heuristicOrder = [...validIndexes].sort((a, b) => priorOf(b) - priorOf(a));
-  const candidates = heuristicOrder.slice(0, maxCandidates);
+  const scores = scoreActions(actions,validIndexes,{who,state:view,data});
+  const priors = new Map(scores.map(({index,score}) => {
+    const value = options.heuristicScores?.get(index) ?? score;
+    if (!Number.isFinite(value)) { throw new RangeError("Invalid action prior"); }
+    return [index,value + (index === cachedIndex ? 4 : 0)] as const;
+  }));
+  const priorOf = (index: number) => priors.get(index)!;
+  const heuristicOrder = [...validIndexes].sort((a,b) => priorOf(b)-priorOf(a));
+  // Preserve the best reply in each action family before filling extra slots.
+  const families = new Set<string>();
+  const first = heuristicOrder.filter(index => {
+    const kind = actions[index].action?.$case ?? "";
+    if (families.has(kind)) { return false; }
+    families.add(kind);
+    return true;
+  });
+  const candidates = [...new Set([...first,...heuristicOrder])].slice(0,Math.max(1,maxCandidates));
   const fallbackIndex = heuristicOrder[0] ?? 0;
   const fallback = {
     chosenActionIndex: fallbackIndex,
     usedDice: [...(actions[fallbackIndex]?.autoSelectedDice ?? [])],
   };
-  if (candidates.length <= 1 || budgetMs <= 0) {
+  if (candidates.length <= 1 || (worlds === undefined && budgetMs <= 0)) {
     return {
       ...fallback,
       candidates: [],
@@ -766,44 +528,23 @@ export async function searchBestAction(
     };
   }
 
-  const serialized = JSON.stringify(
-    serializeGameStateLog([{ state, canResume: true }]),
-  );
-  // 已经能直接打死一个人：别想了，直接出手（省下的时间给别的回合）
-  const lethal = candidates.filter((index) =>
-    actions[index].preview.some(
-      (preview) =>
-        preview.mutation?.$case === "damage" &&
-        preview.mutation.value.causeDefeated,
-    ),
-  );
-  if (lethal.length === 1) {
-    const chosen = actions[lethal[0]];
-    return {
-      chosenActionIndex: lethal[0],
-      usedDice: [...chosen.autoSelectedDice],
-      candidates: [],
-      rollouts: 0,
-      elapsedMs: Date.now() - startedAt,
-      cached: false,
-    };
-  }
-
-  const key = memoryKey(serialized, request);
-  const remembered = options.memory?.get(key) ?? null;
+  const scope = [who,state.versionBehavior,value.mode ?? 'v2',maxActions,maxCandidates,
+    budgetMs,!!options.skipRolloutPreview].join(':');
+  const key = memory ? `fair65:${scope}:${memoryKey(serialized, {action:[...actions]})}` : '';
+  const remembered = memory?.get(key) ?? null;
   // 见过不止一次、且上次结论足够自信：直接复用，0 ms 出招
   // 同一局面反复得出同一手（决策稳定），或搜索给出的胜率很高，就零耗时复用
   if (
-    remembered &&
+    remembered && Number.isFinite(remembered.confidence) &&
     remembered.visits >= 2 &&
     (remembered.sameCount >= 2 || remembered.confidence >= 0.7)
   ) {
     const cachedIndex = actions.findIndex(
-      (action) => actionKey(action) === remembered.actionKey,
+      (action) => isPayable(action) && actionKey(action) === remembered.actionKey,
     );
     if (cachedIndex >= 0) {
       const cachedAction = actions[cachedIndex];
-      options.memory?.record(
+      memory?.record(
         key,
         remembered.actionKey,
         remembered.confidence,
@@ -837,6 +578,7 @@ export async function searchBestAction(
     wins: 0,
     losses: 0,
     draws: 0,
+    cutoffs: 0,
     average: 0,
     heuristic: priorOf(index),
   }));
@@ -846,62 +588,46 @@ export async function searchBestAction(
   const playout = async (statIndex: number, rolloutIndex: number) => {
     const policyRng = makeRng(baseSeed + rolloutIndex);
     const stat = stats[statIndex];
-    const restored = deserializeGameStateLog(
-      data,
-      JSON.parse(serialized),
-    )[0].state;
-    if (!options.perfectInformation) {
-      determinizeState(restored, who, policyRng, {
-        realisticHidden: options.realisticHidden,
-      });
-    }
-    const game = new Game(restored, {
-      silent: true,
-      skipPreview: options.skipRolloutPreview ?? false,
-    });
-    let pendingKey: string | null = stat.key;
+    const projected = deserializeGameStateLog(data,JSON.parse(serialized))[0].state;
+    const restored = open ? projected : sampleWorld(projected,who,makeRng(baseSeed ^ (rolloutIndex + 0x53a9)));
     let actionCount = 0;
     let cutShort = false;
-    const responder = (side: 0 | 1, withPending: boolean) => async (
-      rpcRequest: RpcRequest,
-    ) => {
-      if (rpcRequest.request?.$case === "action") {
-        actionCount += 1;
-        if (maxActions > 0 && actionCount > maxActions) {
-          cutShort = true;
-          throw new RolloutCutoff("rollout depth reached");
-        }
-        if (withPending && pendingKey !== null) {
-          const key = pendingKey;
-          pendingKey = null;
-          return fastReply(
-            rpcRequest,
-            key,
-            policyRng,
-            rolloutContext(game.state, side),
-          );
-        }
-      }
-      return fastReply(
-        rpcRequest,
-        null,
-        policyRng,
-        rolloutContext(game.state, side),
-      );
-    };
-    game.players[who].io = { notify: () => {}, rpc: responder(who, true) };
-    game.players[1 - who].io = {
-      notify: () => {},
-      rpc: responder(1 - who, false),
-    };
-
-    const winner = await game.start().catch((error: unknown) => {
-      if (cutShort) {
-        return void 0;
-      }
-      throw error;
+    let forced = false;
+    const game = new Game(restored, {
+      silent: true, resumeAtActionRequest: true,
+      skipPreview: options.skipRolloutPreview ?? false,
+      stopBeforeAction: () => {
+        cutShort = maxActions > 0 && actionCount >= maxActions;
+        return cutShort;
+      },
     });
-
+    for (const side of [0,1] as const) {
+      const bot = createAi({who:side,data,seed:baseSeed+rolloutIndex+side,endPhase:false});
+      game.players[side].io = { notify: () => {}, rpc: async req => {
+        if (req.request?.$case === "action") {
+          actionCount++;
+          if (!forced) {
+            if (side !== who) { throw new Error("Wrong first seat"); }
+            const reply = fastReply(req,stat.key,policyRng);
+            if (reply.response?.$case === "action") {
+              reply.response.value.usedDice = [...actions[stat.index].autoSelectedDice];
+            }
+            forced = true;
+            return reply;
+          }
+          if (options.skipRolloutPreview) {
+            return fastReply(req,null,policyRng,rolloutContext(game.state,side));
+          }
+        }
+        bot.notify({state:exposeState(side,game.state),mutation:[]});
+        return bot.rpc(req);
+      }};
+    }
+    let fault: Error | undefined;
+    game.onIoError = error => { fault = error; };
+    const winner = await game.start();
+    if (fault) { throw fault; }
+    if (!forced) { throw new Error("Candidate never executed"); }
     const score = cutShort
       ? valueOf(game.state, who, options.valueOptions)
       : winner === who
@@ -909,11 +635,14 @@ export async function searchBestAction(
         : winner === null
           ? 0
           : -1;
+    if (!Number.isFinite(score)) {
+      throw new RangeError("Invalid rollout score");
+    }
     stat.rollouts += 1;
     scoreSums[statIndex] += score;
     stat.average = scoreSums[statIndex] / stat.rollouts;
     if (cutShort) {
-      stat.draws += 1;
+      stat.cutoffs += 1;
     } else if (winner === who) {
       stat.wins += 1;
     } else if (winner === null) {
@@ -925,16 +654,17 @@ export async function searchBestAction(
 
   const deadline = startedAt + effectiveBudget;
   let rollouts = 0;
-  // 第一阶段：每个候选先给一条线，粗筛
-  for (const index of stats.keys()) {
-    if (Date.now() >= deadline) {
-      break;
+  for (let world = 0; world < (worlds ?? 1); world++) {
+    for (const index of stats.keys()) {
+      if (worlds === undefined && Date.now() >= deadline) {
+        break;
+      }
+      await playout(index, world);
+      rollouts += 1;
     }
-    await playout(index, rollouts);
-    rollouts += 1;
   }
   // 第二阶段：把剩余时间砸进当前前三名
-  while (Date.now() < deadline) {
+  while (worlds === undefined && Date.now() < deadline) {
     const ranked = [...stats.keys()].sort(
       (a, b) => stats[b].average - stats[a].average,
     );
@@ -942,7 +672,7 @@ export async function searchBestAction(
     const target = pool.reduce((acc, index) =>
       stats[index].rollouts < stats[acc].rollouts ? index : acc,
     );
-    await playout(target, rollouts);
+    await playout(target, stats[target].rollouts);
     rollouts += 1;
   }
 
@@ -953,6 +683,9 @@ export async function searchBestAction(
     }
     const prior =
       options.heuristicScores?.get(stat.index) ?? stat.heuristic;
+    if (!Number.isFinite(prior)) {
+      throw new RangeError("Invalid action prior");
+    }
     return stat.average * 0.75 + Math.tanh(prior / 4) * 0.25;
   });
   const bestIndex = blended.reduce(
@@ -980,7 +713,7 @@ export async function searchBestAction(
   }
   const chosen = actions[best.index];
   const elapsedMs = Date.now() - startedAt;
-  options.memory?.record(
+  memory?.record(
     key,
     actionKey(chosen),
     (best.average + 1) / 2,

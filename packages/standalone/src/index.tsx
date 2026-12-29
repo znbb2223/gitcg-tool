@@ -17,6 +17,7 @@
 import { render } from "@solidjs/web";
 
 import "./style.css";
+import './animation-compat';
 
 // Only the URL index is eager; portraits are fetched by visible history rows.
 const historyFaces = import.meta.glob<string>("./board-art/history/*.webp", {

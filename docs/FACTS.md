@@ -1,5 +1,19 @@
 # 发布事实与核查方法
 
+## 183 正式版 · 0.11.183-7.3.0 / 304
+
+包名 `com.dsh.gitcg.lab`，minSdk 29、targetSdk 34，无权限声明。三档对应 WebView <105、105–119、≥120。7.3.0 内置 4,912 套，`totalGames=0`，初始经验为零。九份内置资料由标签源文档生成。正式包摘要以 [183 Release](https://github.com/znbb2223/gitcg-tool/releases/tag/v0.11.183) 的 SHA256SUMS.txt 为准。
+
+|项目|183 签名实物|
+|---|---|
+|APK|142,061,530 字节，约 142.06 MB|
+|SHA-256|`9195146dae47a3571a6d5b6d33b5fb7834d8cd3fced328058a57fcd98ca06a64`|
+|签名|APK v3 验签通过，证书 SHA-256 与下表 180 相同|
+|非签名条目|9,304，含 9 份 `assets/dev-docs` 资料|
+|WebP|4,267 个实体 + 7,195 条别名 = 11,462 条逻辑路径|
+
+## 180 历史原料（非当前安装包）
+
 |项目|180 正式版|
 |---|---|
 |版本|0.11.180-7.3.0 / versionCode 301|
@@ -15,7 +29,7 @@
 
 ```sh
 python3 -B release180/compare.py /path/158.apk /path/180.apk out/diff
-python3 - /path/180.apk <<'PYTHON'
+python3 - /path/183.apk <<'PYTHON'
 import json,sys,zipfile
 z=zipfile.ZipFile(sys.argv[1]); d=json.loads(z.read('assets/web/data/deck-library.json'))
 print(d['version'],len(d['decks']),d['totalGames'])

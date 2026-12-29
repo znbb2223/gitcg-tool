@@ -2,7 +2,7 @@
 import getData from "@gi-tcg/data";
 import { DEFAULT_ASSETS_MANAGER } from "@gi-tcg/assets-manager";
 import { CURRENT_VERSION, type Version } from "@gi-tcg/core";
-import { buildDeck, mutateDeck, playFastGame, styleOfDeck } from "@gi-tcg/ai";
+import { buildDeck, mutateDeck, playFastGame } from "@gi-tcg/ai";
 import type { Deck } from "@gi-tcg/core";
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -11,7 +11,6 @@ let running = false;
 interface StartMessage {
   type: "start";
   target: Deck;
-  style: "aggro" | "midrange" | "control" | "any";
   seed: number;
   version?: string;
   gamesPerCandidate?: number;
@@ -29,9 +28,8 @@ ctx.onmessage = async (event: MessageEvent<StartMessage | { type: "stop" }>) => 
   running = true;
   const data = getData((message.version ?? CURRENT_VERSION) as Version);
   const deckData = await DEFAULT_ASSETS_MANAGER.getDeckData();
-  ctx.postMessage({ type: "ready", style: message.style });
+  ctx.postMessage({ type: "ready" });
   const target = message.target;
-  const style = message.style;
   const perCandidate = message.gamesPerCandidate ?? 6;
 
   let rngState = message.seed >>> 0 || 1;
@@ -56,9 +54,6 @@ ctx.onmessage = async (event: MessageEvent<StartMessage | { type: "stop" }>) => 
         deckStrength: "strong",
       });
     }
-    if (style !== "any" && styleOfDeck(candidate) !== style) {
-      continue;
-    }
 
     let wins = 0;
     for (let k = 0; k < perCandidate && running; k++) {
@@ -77,7 +72,6 @@ ctx.onmessage = async (event: MessageEvent<StartMessage | { type: "stop" }>) => 
     iterations += 1;
     ctx.postMessage({
       type: "candidate",
-      style,
       rate,
       games,
       iterations,
@@ -87,8 +81,7 @@ ctx.onmessage = async (event: MessageEvent<StartMessage | { type: "stop" }>) => 
       best = { deck: candidate, rate };
       ctx.postMessage({
         type: "best",
-        style,
-        rate,
+          rate,
         games,
         iterations,
         elapsedMs: Date.now() - startedAt,
@@ -97,8 +90,7 @@ ctx.onmessage = async (event: MessageEvent<StartMessage | { type: "stop" }>) => 
     } else if (iterations % 1 === 0) {
       ctx.postMessage({
         type: "progress",
-        style,
-        rate: best.rate,
+          rate: best.rate,
         games,
         iterations,
         elapsedMs: Date.now() - startedAt,
@@ -106,5 +98,5 @@ ctx.onmessage = async (event: MessageEvent<StartMessage | { type: "stop" }>) => 
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
-  ctx.postMessage({ type: "done", style });
+  ctx.postMessage({ type: "done" });
 };

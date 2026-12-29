@@ -1,4 +1,4 @@
-> 研究与工具资料保留原有时点；不作为 180 的发布、性能或运行参数证明。当前版本见 [发布事实](FACTS.md) 与 [限制](KNOWN-ISSUES.zh.md)。
+> 2026-11 历史记录；不代表 183 的运行参数、训练状态或性能。[当前五阶段进度](HANDOFF-183.zh.md)。当前版本见 [发布事实](FACTS.md) 与 [限制](KNOWN-ISSUES.zh.md)。
 
 # 云服务器数据备份（2026-11）
 
@@ -10,11 +10,11 @@
 | 项 | 值 |
 |---|---|
 | 文件 | `dmc-full-samples.tar.gz` |
-| 大小 | 152.9 MB（159,207,881 字节） |
+| 大小 | 159.21 MB（159,207,881 字节） |
 | 内容 | 197 个条目，其中 72 个 `*.jsonl.gz` |
 | SHA-256 | `c29b7625bab3e07da18bde442f801978ae7b01e26420ce2496c013b5bc3bc0b2` |
 | 公开备份 | [Release dmc-2026-11](https://github.com/znbb2223/gitcg-tool/releases/tag/dmc-2026-11) |
-| 本地备份 | `/sdcard/Download/DSH-Go/服务器备份/dmc-full-samples.tar.gz` |
+| 本地备份 | `$EXPORT/服务器备份/dmc-full-samples.tar.gz` |
 
 恢复：
 

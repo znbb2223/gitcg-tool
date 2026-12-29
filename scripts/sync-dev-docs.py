@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """把 docs/ 里的源文档同步成 APK 内置副本（android/dev-docs/）。
 
-源 → 目标：
-  docs/KNOWN-ISSUES.zh.md → android/dev-docs/KNOWN-ISSUES.md
-  docs/MAINTENANCE.zh.md  → android/dev-docs/MAINTENANCE.md
+九份映射见 PAIRS；版本日志取自仓库根目录。
 
 规则：
 - 源文档顶部加“自动生成，请改源文档”的说明；
@@ -15,52 +13,51 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = "https://github.com/znbb2223/gitcg-tool/blob/main"
+REPO = "https://github.com/znbb2223/gitcg-tool/blob/v0.11.183"
 
-PAIRS = [
-    ("docs/KNOWN-ISSUES.zh.md", "android/dev-docs/KNOWN-ISSUES.md", "KNOWN-ISSUES.zh.md"),
-    ("docs/MAINTENANCE.zh.md", "android/dev-docs/MAINTENANCE.md", "MAINTENANCE.zh.md"),
-]
+PAIRS = {
+    'README.md':'docs/README.md', 'build.md':'docs/BUILD.zh.md',
+    'guide.md':'docs/USER-GUIDE.zh.md', 'handoff.md':'docs/HANDOFF-183.zh.md',
+    'decklib-data.md':'docs/DATA.zh.md', 'decklib-update.md':'docs/ASSETS.zh.md',
+    'KNOWN-ISSUES.md':'docs/KNOWN-ISSUES.zh.md', 'MAINTENANCE.md':'docs/MAINTENANCE.zh.md',
+    'changelog.txt':'CHANGELOG.md',
+}
 
 HEADER = (
-    "> ⚠️ 本文件由 `scripts/sync-dev-docs.py` 从 `docs/{source}` 自动生成，请改源文档。\n"
+    "> 0.11.183 · 本文件由 `scripts/sync-dev-docs.py` 从 `{source}` 自动生成，请改源文档。\n"
     "> 校验：`python3 scripts/sync-dev-docs.py --check`\n\n"
 )
 
 
-def link_to_github(match: re.Match) -> str:
+def link_to_github(match: re.Match, parent: Path) -> str:
     label, target = match.group(1), match.group(2)
     if target.startswith(("http://", "https://", "#", "mailto:")):
         return match.group(0)
-    clean = target.lstrip("./")
-    if clean.startswith("../docs/"):
-        clean = clean[len("../docs/"):]
-    if clean.startswith("docs/"):
-        clean = clean[len("docs/"):]
-    if clean.endswith(".md") or ".md#" in clean:
-        clean = clean.replace("../", "")
-        if not clean.startswith("docs/"):
-            clean = "docs/" + clean
-        return f"[{label}]({REPO}/{clean})"
-    if clean.startswith("../"):
-        return f"[{label}]({REPO}/{clean[3:]})"
-    return f"[{label}]({REPO}/{clean})"
+    path, sep, anchor = target.partition('#')
+    resolved = (parent / path).resolve(strict=True)
+    repo = REPO.replace('/blob/', '/tree/') if resolved.is_dir() else REPO
+    return f"[{label}]({repo}/{resolved.relative_to(ROOT).as_posix()}{sep}{anchor})"
 
 
-def build(src_rel: str, source_name: str) -> str:
+def build(src_rel: str) -> str:
     text = (ROOT / src_rel).read_text(encoding="utf-8")
-    text = re.sub(r"\[([^\]]*)\]\(([^)]+)\)", link_to_github, text)
-    return HEADER.format(source=source_name) + text
+    text = re.sub(r"\[([^\]]*)\]\(([^)]+)\)", lambda m: link_to_github(m, (ROOT/src_rel).parent), text)
+    return HEADER.format(source=src_rel) + text
 
 
 def main() -> int:
     check = "--check" in sys.argv
     changed = []
-    for src_rel, dst_rel, source_name in PAIRS:
-        content = build(src_rel, source_name)
+    folder = ROOT/'android/dev-docs'
+    extra = {p.name for p in folder.iterdir()} - PAIRS.keys()
+    if extra:
+        sys.exit(f'未登记的内置资料：{extra}')
+    for name, src_rel in PAIRS.items():
+        dst_rel = 'android/dev-docs/' + name
+        content = build(src_rel)
         dst = ROOT / dst_rel
-        old = dst.read_text(encoding="utf-8") if dst.exists() else ""
-        if old != content:
+        old = dst.read_bytes() if dst.exists() else b''
+        if old != content.encode():
             changed.append(dst_rel)
             if not check:
                 dst.write_text(content, encoding="utf-8")

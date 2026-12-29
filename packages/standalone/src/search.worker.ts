@@ -26,7 +26,6 @@ import type { ActionRequest } from "@gi-tcg/core";
 import {
   createMemory,
   createMemoryAdapter,
-  memoryKey,
   ponderPosition,
   searchBestAction,
   VALUE_NN,
@@ -49,6 +48,7 @@ interface SearchMessage {
   tableEnabled?: boolean;
   /** 只在第一次请求时传，之后 worker 自己记着 */
   memory?: DecisionMemoryData;
+  memoryEnabled?: boolean;
 }
 
 interface PonderMessage {
@@ -111,8 +111,15 @@ ctx.onmessage = async (
       data,
       JSON.parse(message.stateLog),
     )[0].state;
-    const memory = createMemoryAdapter(memoryData);
-    const key = memoryKey(message.stateLog, message.request);
+    const adapter = createMemoryAdapter(memoryData);
+    let key = "";
+    const memory = message.memoryEnabled && !message.perfectInformation ? {
+      get: adapter.get,
+      record(...args: Parameters<typeof adapter.record>) {
+        key = args[0];
+        adapter.record(...args);
+      },
+    } : undefined;
     const result = await searchBestAction(message.request, {
       who: message.who,
       data,
@@ -125,8 +132,7 @@ ctx.onmessage = async (
         nn: message.nnEnabled ? VALUE_NN : null,
         nnWeight: 0.45,
       },
-      // 推演内部跳过动作预览：实测同等预算下 rollout 数 ×2~3，胜率 +13.9 点
-      skipRolloutPreview: true,
+      skipRolloutPreview: false,
       // 不再读取对手真实手牌/牌堆内容：按牌组库先验猜牌（A 方案）
       realisticHidden: true,
       memory,

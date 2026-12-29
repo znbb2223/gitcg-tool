@@ -28,7 +28,7 @@ UI 规范只有 82 行，读者要翻半天还不确定是否最新。**宁可�
 - **命令要能跑**：`pnpm --filter @gi-tcg/xxx build` 的包名必须在 `package.json` 里；
 - **键名照抄代码**：`localStorage` 键从源码 `grep` 出来，不要凭记忆（曾经把 `gitcg.gameLayout` 写成 `gitcg.layoutMode`）；
 - **数字要有出处**：局数、牌组数、体积写成“来自 `xxx` 的实测值”，不要写“大概”；
-- **版本写全**：`0.11.180 / versionCode 301 / 数据 7.3.0`；与样本版本、历史截图和基准包分开。
+- **版本写全**：`0.11.183 / versionCode 304 / 数据 7.3.0`；与样本版本、历史截图和基准包分开。
 
 ## 3. 禁止事项
 
@@ -71,7 +71,7 @@ grep -c '^```' docs/*.md
 ## 6. 提交前清单
 
 - [ ] `python3 scripts/check-docs.py` 通过
-- [ ] 改了 KNOWN-ISSUES / MAINTENANCE 的，`python3 scripts/sync-dev-docs.py` 跑过并通过 `--check`
+- [ ] 改了九份映射源文档的，`python3 scripts/sync-dev-docs.py` 跑过并通过 `--check`
 - [ ] 新增/改动的路径、命令、键名都实际验证过
 - [ ] 文末“相关文档”已互链（新文档要在 `docs/README.md` 与根 `README.md` 的文档表里出现）
 - [ ] 涉及设置的，同步了 [SETTINGS.zh.md](./SETTINGS.zh.md)
@@ -82,8 +82,8 @@ grep -c '^```' docs/*.md
 
 ### 内置副本（android/dev-docs/）
 
-`KNOWN-ISSUES.md`、`MAINTENANCE.md` 是 APK 里给人看的副本，**不要手改**：
-改 `docs/` 同名源文档后跑 `python3 scripts/sync-dev-docs.py`，脚本会把相对链接改成 GitHub 地址。
+`scripts/sync-dev-docs.py` 的 `PAIRS` 登记的九份资料是 APK 里给人看的副本，**不要手改**：
+改 `docs/` 对应源文档或根目录 `CHANGELOG.md`后跑 `python3 scripts/sync-dev-docs.py`，脚本会把相对链接改成发布标签的 GitHub 地址。
 `--check` 不一致时退出码 1，提交前跑一次。
 
 私密开发日志仓库的 `docs/` 镜像用 `python3 scripts/mirror-docs-to-devlog.py --devlog ../gitcg-devlog` 刷新，不要手改镜像。

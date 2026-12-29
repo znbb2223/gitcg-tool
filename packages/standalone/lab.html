@@ -126,10 +126,6 @@
             <input id="customSeconds" type="number" min="10" placeholder="秒数" style="display:none;margin-top:6px" />
           </div>
           <div>
-            <label>搜索范围</label>
-            <div class="stat stylehint" id="styleHint">全流派（自动）</div>
-          </div>
-          <div>
             <label>每副候选对局数</label>
             <select id="gamesPerDeck">
               <option value="2">2 局（快）</option>
@@ -141,7 +137,7 @@
             </select>
           </div>
         </div>
-        <button id="start">开始超深搜索</button>
+        <button id="start">查找候选牌组</button>
         <button id="shareOnly" style="background:#7fb286">仅解析牌组码并生成牌组图</button>
         <div class="stat" id="expStat"></div>
         <div class="stat" id="cpu"></div>
@@ -150,9 +146,6 @@
     </div>
 
     <div id="page-results" style="display:none">
-      <select id="style" style="display:none">
-        <option value="all" selected>全流派（自动）</option>
-      </select>
 
       <div class="r-toolbar">
         <input id="resultSearch" type="search" placeholder="搜角色 / 牌组码 / 标签" />
@@ -160,7 +153,6 @@
           <option value="default">排序：推荐</option>
           <option value="rate">排序：击败率</option>
           <option value="games">排序：样本量</option>
-          <option value="lib">排序：库胜率</option>
         </select>
         <button id="openResultFilter" type="button">筛选 <b id="resultFilterCount" hidden></b></button>
       </div>

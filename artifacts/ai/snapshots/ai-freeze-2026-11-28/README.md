@@ -1,3 +1,5 @@
+> 2026-11 旧版实验归档，不代表 183 正式 AI；当前实现见仓库文档中心的 183 接手说明。
+
 # AI 成果冷冻快照 · 2026-11-28 00:25
 
 > 目的：在换新路线之前，把当前"规则引擎 + 启发式 + 推演搜索"这条线的代码、模型、结论完整冻住，
@@ -24,7 +26,7 @@
 ## 怎么恢复
 
 ```bash
-cd /root/workspace/gi-tcg
+cd $PROJECT
 tar -xJf artifacts/ai/snapshots/ai-freeze-2026-11-28/ai-stack.tar.xz
 # 解压出来就是 core/data/ai 的当前状态；patch 只用于对照其它包的改动，不要重复套在 core/data 上
 cd packages/core && npx tsdown
@@ -42,7 +44,7 @@ node_modules/.pnpm/esbuild@0.25.12/node_modules/esbuild/bin/esbuild \
 | v3 样本 2 万局 / 59.3 万条（64MB） | `gi-tcg/collected/traj-v3/` |
 | v6 样本 480 局 / 2.09 万条（44 维） | `gi-tcg/collected/traj-v6/`、服务器 `/data/gitcg/traj-v6` |
 | 牌组库 4,557 套 | `packages/standalone/public/data/deck-library.json`（9.6MB） |
-| 现有 APK（含隐藏信息修复） | `/sdcard/Download/DSH-Go/七圣召唤工具-0.11.157-隐藏信息修复.apk` |
+| 现有 APK（含隐藏信息修复） | `$EXPORT/七圣召唤工具-0.11.157-隐藏信息修复.apk` |
 | 旧 Web 产物 + 旧 APK | `gitcg-lab/backup-1127-2345/` |
 | 服务器实验包（ab-value / collect / check-hidden） | 服务器 `/data/gitcg/bin2/` |
 | 源码级备份（不含模型/文档） | `artifacts/ai/backup-src-1127/` |

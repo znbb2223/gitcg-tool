@@ -24,7 +24,7 @@
 import { CURRENT_VERSION, Game, createRpcResponse } from "@gi-tcg/core";
 import type { GameData } from "@gi-tcg/core/data";
 import type { DeckData } from "@gi-tcg/assets-manager";
-import type { Deck } from "@gi-tcg/typings";
+import { ActionValidity, type Deck } from "@gi-tcg/typings";
 import { buildDeck, randomDeck } from "./deck";
 import {
   cardWeights,
@@ -34,8 +34,8 @@ import {
   type LearningData,
 } from "./learner";
 import { fastReply, searchBestAction } from "./search";
-import { createAi } from "./player";
-import type { AiStyle, AiWeights } from "./evaluate";
+import { createAi, isPayable } from "./player";
+import type { AiWeights } from "./evaluate";
 
 export type EvolutionMode = "learned" | "random";
 
@@ -135,7 +135,7 @@ async function playSearchGame(
   });
   game.players[0].io = makeIo(0);
   game.players[1].io = makeIo(1);
-  const winner = await game.start();
+  const winner = await playChecked(game);
   return { winner, rounds: game.state.roundNumber };
 }
 
@@ -145,10 +145,23 @@ export interface FastGameOptions {
   blunderRate?: number;
   /** 评分权重（传了就走完整 AI 评估，比快速推演慢，但设置全部生效） */
   weights?: Partial<AiWeights>;
-  /** 牌组风格 */
-  style?: AiStyle;
   /** 本地经验：单卡先验（会改走完整 AI 评估） */
   cardPriors?: ReadonlyMap<number, number>;
+}
+
+/** The engine awards IO forfeits to the other seat. They are NOT training labels. */
+export async function playChecked(game: Game) {
+  let fault: Error | undefined;
+  const observe = game.onIoError;
+  game.onIoError = (error) => {
+    fault = error;
+    observe?.(error);
+  };
+  const winner = await game.start();
+  if (fault) {
+    throw fault;
+  }
+  return winner;
 }
 
 export async function playFastGame(
@@ -164,17 +177,16 @@ export async function playFastGame(
       versionBehavior: CURRENT_VERSION,
       randomSeed: seed,
     }),
-    { silent: true },
+    { silent: !(options.weights || options.cardPriors) },
   );
   const createRng = makeRng(seed + 1);
-  if (options.weights || options.style || options.cardPriors) {
+  if (options.weights || options.cardPriors) {
     game.players[0].io = createAi({
       who: 0,
       seed,
       delayMs: 0,
       blunderRate: options.blunderRate,
       weights: options.weights,
-      style: options.style,
       cardPriors: options.cardPriors,
       data,
     });
@@ -184,10 +196,9 @@ export async function playFastGame(
       delayMs: 0,
       blunderRate: options.blunderRate,
       weights: options.weights,
-      style: options.style,
       data,
     });
-    const winner = await game.start();
+    const winner = await playChecked(game);
     return { winner, rounds: game.state.roundNumber };
   }
   const wrap = () => ({
@@ -203,10 +214,13 @@ export async function playFastGame(
         return response;
       }
       const actions = payload.value.action;
-      if (actions.length <= 1) {
+      const legal = actions.flatMap((action, index) =>
+        action.validity === ActionValidity.VALID && isPayable(action) ? [index] : [],
+      );
+      if (legal.length <= 1) {
         return response;
       }
-      const index = Math.floor(createRng() * actions.length);
+      const index = legal[Math.floor(createRng() * legal.length)];
       return createRpcResponse("action", {
         chosenActionIndex: index,
         usedDice: [...actions[index].autoSelectedDice],
@@ -215,7 +229,7 @@ export async function playFastGame(
   });
   game.players[0].io = wrap();
   game.players[1].io = wrap();
-  const winner = await game.start();
+  const winner = await playChecked(game);
   return { winner, rounds: game.state.roundNumber };
 }
 

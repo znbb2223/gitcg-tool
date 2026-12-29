@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import {playbackMs} from '../playback';
 import { createEffect, createMemo, Match, Show, Switch } from "solid-js";
 import { Image } from "./Image";
 import { DiceCost } from "./DiceCost";
@@ -198,8 +199,8 @@ export function Card(props: CardProps) {
           opacityKf.splice(0, opacityKf.length, ...(returning ? [{opacity:1,offset:0},{opacity:1,offset:.92},{opacity:0,offset:1}] : [{opacity:0,offset:0},{opacity:1,offset:.08},{opacity:1,offset:1}]));
         }
         const opt: KeyframeAnimationOptions = {
-          delay: delayMs,
-          duration: durationMs,
+          delay: playbackMs(delayMs),
+          duration: playbackMs(durationMs),
           fill: "both",
           // easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         };
@@ -222,7 +223,7 @@ export function Card(props: CardProps) {
           ...[...el.children].map((e) => applyAndWait(e, opacityKf)),
         ]).then(() => {
           onAnimationFinish?.();
-        });
+        },()=>onAnimationFinish?.());
         if (exchange) {
           return () => { for (const a of active) { a.cancel(); } };
         }

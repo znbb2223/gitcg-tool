@@ -27,6 +27,6 @@ interface StoredDeck {
   code?: string;
 }
 
-export function storedKey(item: StoredDeck, mode: DeckMode = "composition") {
+export function storedKey(item: StoredDeck, mode: DeckMode = "position") {
   return deckKey(item?.chars ?? item?.characters ?? [], item?.cards ?? [], mode) ?? codeKey(item?.code ?? "", mode);
 }

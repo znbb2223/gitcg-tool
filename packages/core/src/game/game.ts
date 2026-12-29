@@ -233,6 +233,10 @@ export interface GameOption {
    * 精确的伤害/击杀预览。预览占推演每步 90% 以上的时间，关掉后同预算能多推几倍。
    */
   skipPreview?: boolean;
+  /** Shadow games only: the snapshot was taken inside an action RPC. */
+  resumeAtActionRequest?: boolean;
+  /** Stop before the next decision without manufacturing an IO forfeit. */
+  stopBeforeAction?: (state: GameState) => boolean;
 }
 
 const VOID_1_DICE_REQUIREMENT: DiceRequirement = new Map([[DiceType.Void, 1]]);
@@ -247,12 +251,14 @@ const EMPTY_DICE_REQUIREMENT: DiceRequirement = new Map();
  * `gameEnd`.
  */
 class GameEndInterrupt extends Error {}
+class SimulationStop extends Error {}
 
 export class Game {
   private readonly logger: DetailLogger;
   private readonly option: GameOption;
 
   private _terminated = false;
+  private resumeAtRequest = false;
   private finishResolvers: PromiseWithResolvers<0 | 1 | null> | null = null;
 
   private readonly mutator: StateMutator;
@@ -264,6 +270,7 @@ export class Game {
   public onIoError: IoErrorHandler | null = null;
 
   constructor(initialState: GameState, option: Partial<GameOption> = {}) {
+    this.resumeAtRequest = option.resumeAtActionRequest === true;
     this.logger = new DetailLogger();
     this.option = {
       errorLevel: "strict",
@@ -467,7 +474,10 @@ export class Game {
             await this.mutator.notifyAndPause({ canResume: true });
           }
         } catch (e) {
-          if (e instanceof GameEndInterrupt) {
+          if (e instanceof SimulationStop) {
+            this._terminated = true;
+            this.finishResolvers?.resolve(null);
+          } else if (e instanceof GameEndInterrupt) {
             await this.gotWinner(this.state.winner);
           } else if (e instanceof GiTcgIoError) {
             this.onIoError?.(e);
@@ -669,7 +679,9 @@ export class Game {
     return "action";
   }
   private async actionPhase(): Promise<PhaseType> {
-    if (this.state.prevPhase === "roll") {
+    const resume = this.resumeAtRequest;
+    this.resumeAtRequest = false;
+    if (!resume && this.state.prevPhase === "roll") {
       if (this.state.roundNumber === 1) {
         await this.imOps.settleEntry(true);
       }
@@ -699,22 +711,23 @@ export class Game {
         DetailLogType.Phase,
         `In action phase (round ${this.state.roundNumber}, turn ${this.state.currentTurn}):`,
       );
-      await this.resolveEvent(
-        "onBeforeAction",
-        new PlayerEventArg(this.state, who),
-      );
-      this.mutate({
-        type: "setPlayerFlag",
-        who,
-        flagName: "canCharged",
-        value: player().dice.length % 2 === 0,
-      });
-      // A test reported that there do have a clearPhaseLog between onBeforeAction and action.
-      // See packages/test/__tests__/superconduct_blessing.test.tsx involving Heizou's one
-      this.mutate({ type: "clearPhaseLogs" });
+      if (!resume) {
+        await this.resolveEvent(
+          "onBeforeAction",
+          new PlayerEventArg(this.state, who),
+        );
+        this.mutate({
+          type: "setPlayerFlag",
+          who,
+          flagName: "canCharged",
+          value: player().dice.length % 2 === 0,
+        });
+        // See superconduct_blessing.test.tsx involving Heizou's skill.
+        this.mutate({ type: "clearPhaseLogs" });
+      }
       const replacementEventArg = new PlayerEventArg(this.state, who);
       const replacementSkill =
-        this.skillResolver.findReplacementSkill(replacementEventArg);
+        !resume && this.skillResolver.findReplacementSkill(replacementEventArg);
       if (replacementSkill) {
         this.mutator.log(
           DetailLogType.Other,
@@ -727,6 +740,9 @@ export class Game {
           type: "switchTurn",
         });
       } else {
+        if (this.option.stopBeforeAction?.(this.state)) {
+          throw new SimulationStop();
+        }
         const actions = await this.availableActions();
         const { chosenActionIndex, usedDice } = await this.rpc(who, "action", {
           action: actions.map(exposeAction),

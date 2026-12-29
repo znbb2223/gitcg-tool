@@ -13,6 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+export { readPosition, type DecisionPosition } from "./position";
 export {
   AiPlayer,
   createAi,
@@ -65,12 +66,13 @@ export {
   fitsDeck,
   mutateDeck,
   randomDeck,
-  styleOfDeck,
   validateDeck,
   type DeckBuildOptions,
   type DeckValidation,
 } from "./deck";
 export { fastReply } from "./search";
+export { decisionState, decisionLog } from "./observation";
+export { forecastEndPhase, probeInitiative, type EndForecast, type InitiativeLine, type InitiativeRace } from "./end-phase";
 export {
   GAME_VERSION,
   cardWeights,
@@ -90,6 +92,7 @@ export {
   type VersionRecord,
 } from "./learner";
 export {
+  playChecked,
   playFastGame,
   runEvolution,
   type EvolutionGameRecord,
@@ -112,12 +115,7 @@ export { DECK_LIBRARY, type LibraryDeck } from "./data/deck-library";
 export { VALUE_NN } from "./data/value-nn";
 export { EXPERIENCE_SEED } from "./data/experience-seed";
 
-/** 牌组指纹：角色和卡牌各排序后拼接，和牌组库/训练分片用的是同一套 key */
-export function deckKeyOf(deck: { characters: readonly number[]; cards: readonly number[] }): string {
-  return `${[...deck.characters].sort((a, b) => a - b).join(",")}|${[...deck.cards]
-    .sort((a, b) => a - b)
-    .join(",")}`;
-}
+export { deckKey as deckKeyOf } from "./learner";
 export {
   configureValue,
   createFeatureTable,

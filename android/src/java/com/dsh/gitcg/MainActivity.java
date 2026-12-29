@@ -661,26 +661,10 @@ public class MainActivity extends Activity {
     }
 
     static String localAsset(int version, String path) {
-        // Worker chunks contain native `using` declarations even though the
-        // main application has already lowered them. They need their own gate.
-        if (version < 141 && path.startsWith("/assets/") && path.contains(".worker-") && path.endsWith(".js")) return "js83" + path;
-        if (version < 133) {
-            if (path.startsWith("/assets/") && path.endsWith(".js")) {
-                if (version < 94) return "js83" + path;
-                if (version < 105 && path.equals("/assets/App-CFd_X-YR.js")) return "css83" + path;
-                switch (path) {
-                    case "/assets/aisettings-CrXN48vO.js":
-                    case "/assets/deckbuilder-Bmv4-3rY.js":
-                    case "/assets/decklibrary-CnCsR-yZ.js":
-                    case "/assets/hub-BVWbxwnC.js":
-                    case "/assets/lab-CAukpn0F.js":
-                    case "/assets/main-Che_BfWE.js":
-                    case "/assets/stateeditor-B9XIJo4M.js":
-                        return "js94" + path;
-                }
-            }
-            if (version < 120 && path.endsWith(".css")) return (version < 105 ? "css83" : "css105") + path;
-            if (version < 105 && path.endsWith(".html")) return "css83" + path;
+        // Each tier owns all HTML, styles, script chunks and workers.
+        if (path.endsWith(".html") || path.endsWith(".js") || path.endsWith(".mjs") || path.endsWith(".css")) {
+            if (version < 105) return "tier83" + path;
+            if (version < 120) return "tier105" + path;
         }
         return "web" + path;
     }

@@ -1,0 +1,33 @@
+.duel-lobby{position:fixed;inset:0;z-index:5;overflow:auto;box-sizing:border-box;background:radial-gradient(ellipse at 24% 8%,#344962,transparent 62%),linear-gradient(130deg,#141d30,#101825);color:#f7ecd5;font:14px/1.4 system-ui,sans-serif;padding:12px max(16px,env(safe-area-inset-left)) 12px max(16px,env(safe-area-inset-right));display:flex;flex-direction:column;align-items:center}
+.duel-lobby{top:0;bottom:0;left:0;right:0}
+.duel-lobby *{box-sizing:border-box}
+.duel-lobby header,.duel-lobby .match-grid{width:100%;max-width:1200px}
+.duel-lobby header,.duel-lobby .deck-actions,.duel-lobby nav{display:flex;align-items:center;justify-content:space-between}
+.duel-lobby header{border-bottom:1px solid #c8ac793d;padding-bottom:9px;margin-bottom:12px}
+.duel-lobby button,.duel-lobby select,.duel-lobby input{font:inherit;border:1px solid #d9c59c50;border-radius:9px;padding:6px 12px;color:#f6e9cb;background:#142138;min-height:34px;max-width:100%;cursor:pointer;box-shadow:none}
+.duel-lobby button:active{transform:translateY(1px);filter:brightness(1.2)}
+.duel-lobby nav button{margin-left:5px}
+.duel-lobby [aria-pressed=true]{background:#ecdbb6;color:#262d3b;font-weight:bold}
+.duel-lobby h1{font-size:18px;letter-spacing:3px;margin:0;color:#f6dfac}
+.duel-lobby .match-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:14px;flex:1;min-height:0}
+.duel-lobby .rosters{display:grid;grid-template-rows:repeat(2,minmax(128px,1fr));gap:10px;min-height:0}
+.duel-lobby .team,.duel-lobby aside{background:linear-gradient(110deg,#293951,#202c40);border:1px solid #c7ac7855;border-radius:15px;padding:10px 14px;display:flex;flex-direction:column;min-width:0;box-shadow:0 6px 18px #0002}
+.duel-lobby .team{overflow:auto}
+.duel-lobby .team b{font-size:15px;color:#f7deaa;letter-spacing:1px;margin-right:auto}
+.duel-lobby .team button{font-size:12px;padding:4px 10px;margin-left:5px;min-height:30px}
+.duel-lobby .portraits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;flex:1;margin-top:7px;min-height:58px}
+.duel-lobby figure{margin:0;position:relative;border-radius:9px;overflow:hidden;background:radial-gradient(ellipse at top,#637189,#202c40);border:1px solid #e8cd9550}
+.duel-lobby figure img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%}
+.duel-lobby figcaption{position:absolute;bottom:0;left:0;right:0;text-align:center;line-height:1.25;padding:16px 3px 4px;font-size:12px;color:white;background:linear-gradient(transparent,#0d172ae8);text-shadow:0 1px 3px black}
+.duel-lobby .deck-edit{display:flex;margin-top:9px}.duel-lobby .deck-edit input{min-width:0;flex:1;font-family:monospace;font-size:13px}
+.duel-lobby aside{min-height:0;overflow:auto}
+.duel-lobby .ai-controls label{display:flex;align-items:center;justify-content:space-between;margin:4px 0;gap:6px;padding:0;border:none;background:none;box-shadow:none;min-height:35px}
+.duel-lobby .ai-controls label span{flex:1;color:#eee3cb;font-size:13px}
+.duel-lobby .ai-controls select,.duel-lobby .ai-controls input[type=number]{width:56%;min-width:0;padding:4px 6px;font-size:13px}
+.duel-lobby small{color:#bac7d7;font-size:12px;line-height:1.45;display:block;margin:4px 0}
+.duel-lobby .start-match{background:linear-gradient(#ffedbb,#d5ae6d);color:#302613;letter-spacing:4px;font-weight:bold;font-size:17px;margin-top:auto;min-height:42px;width:100%;position:sticky;bottom:0;flex-shrink:0}
+.duel-lobby .ai-more{border:0;background:transparent;color:#f4d599;align-self:flex-start;padding:4px;font-size:13px}
+.duel-lobby [role=alert]{color:#ffb49a;margin:0}
+.duel-lobby .concealed{margin:auto;text-align:center;color:#ddd1b8;padding:10px}
+@media(max-aspect-ratio:6/5),(max-width:625px){.duel-lobby .match-grid{display:block}.duel-lobby .rosters{grid-template-rows:repeat(2,minmax(148px,auto));margin-bottom:10px}.duel-lobby header{flex-wrap:wrap}.duel-lobby h1{display:none}.duel-lobby nav button{font-size:12px;padding:6px}.duel-lobby aside{overflow:visible;margin-bottom:16px}}
+@media(max-height:370px) and (orientation:landscape){.duel-lobby{padding-top:4px;padding-bottom:4px}.duel-lobby header{padding-bottom:4px;margin-bottom:5px}.duel-lobby .ai-controls small{display:none}.duel-lobby .team,.duel-lobby aside{padding:5px 9px}.duel-lobby .rosters{gap:6px;grid-template-rows:repeat(2,minmax(114px,1fr))}}

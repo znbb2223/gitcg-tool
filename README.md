@@ -2,7 +2,7 @@
 
 # 七圣召唤工具（离线版）
 
-**对局模拟器 · 牌组库 · 卡组实验室 · 组牌器 · 摆盘器 · AI 训练器**
+**对局模拟器 · 牌组库 · 卡组实验室 · 组牌器 · 摆盘器 · AI 观战**
 
 全部离线运行 · 零权限 · 不联网 · 安卓 10+
 
@@ -13,7 +13,7 @@
 **快速导航**：
 [用户指南](./docs/USER-GUIDE.zh.md) ·
 [文档索引](./docs/README.md) ·
-[AI 实现详解](./docs/AI-实现详解.zh.md) ·
+[AI 2.0](./docs/AI.zh.md) ·
 [架构](./docs/ARCHITECTURE.zh.md) ·
 [构建](./docs/BUILD.zh.md) ·
 [维护与数据更新](./docs/MAINTENANCE.zh.md) ·
@@ -26,9 +26,9 @@
 > 基于开源项目 [piovium/genius-invokation](https://github.com/piovium/genius-invokation) 二次开发，
 > 遵循 **AGPL-3.0**，来源与美术版权声明见 [NOTICE.md](./NOTICE.md)。
 
-**0.11.180（301）· 数据 7.3.0 · 2026-12-28**　模拟器界面阶段收官。AI 研究归档保留，工具仍使用本地搜索。
+**0.11.183（304）· 数据 7.3.0 · 2026-12-29**　AI 基础战术与观战界面阶段完成六项专项整治。策略仍为启发式 + 公开信息短线推演，不承诺最优。
 
-[158 → 180 完整对照](docs/CHANGES-158-180.zh.md) · [人类 / AI 接手](docs/HANDOFF-180.zh.md) · [已知统计问题](docs/KNOWN-ISSUES.zh.md)
+[158 → 180 完整对照](docs/CHANGES-158-180.zh.md) · [人类 / AI 接手](docs/HANDOFF-183.zh.md) · [已知限制](docs/KNOWN-ISSUES.zh.md)
 
 ## 下载
 
@@ -44,18 +44,17 @@
 >
 > 下载或使用即表示你理解并接受以上声明。
 
-**Android 10+ · 正式 APK · 145.17 MB · 无网络权限**
+**Android 10+ · 正式 APK · 142.06 MB · 无网络权限**
 
-- [下载 gitcg-tool-0.11.180-7.3.0.apk](https://github.com/znbb2223/gitcg-tool/releases/download/v0.11.180/gitcg-tool-0.11.180-7.3.0.apk) · [发布页与校验值](https://github.com/znbb2223/gitcg-tool/releases/tag/v0.11.180)
-- SHA-256：`652d41ccbd62b52ecb8f50bb2171f190e205a1518411781905d1cc0417d86a32`
-- 与 158 同包名、同证书，版本码递增；建议先分别导出牌组与 AI 数据，再覆盖安装，不要先卸载。
+- [下载 gitcg-tool-0.11.183-7.3.0.apk](https://github.com/znbb2223/gitcg-tool/releases/download/v0.11.183/gitcg-tool-0.11.183-7.3.0.apk) · [发布页与校验值](https://github.com/znbb2223/gitcg-tool/releases/tag/v0.11.183)
+- 与 180 同包名、同证书，版本码递增；建议先分别导出牌组与 AI 数据，重要回放另存后再覆盖安装，不要先卸载。
 
 > 非官方作品，与米哈游 / 原神官方无关，仅供学习交流，禁止商用。
 > 游戏内卡图、立绘、UI 与商标版权归米哈游所有；请勿二次分发或售卖。
 
-规则与卡池已整合 7.3.0，新增莉奈娅、大师级的冒险者、伊比尼伯龙之眼、元素幻变：冻结祝佑、奔月。内置 4,557 套牌组和 34,800 局统计仍是 7.2.0 样本。旧规则模式继续使用本版图片和说明。
+规则与卡池为 7.3.0，内置 4,912 套牌组。AI 只使用己方可见状态、公开场面和合法动作预览；不读取对手手牌、隐藏骰色或未来牌序。
 
-模拟器以 20:9 为基准，调整换牌、选角、重投、战报与回放。图片按内容去重，11,411 条 WebP 路径对应 4,266 份实体。相对 GitHub 158 正式包减少约 7.14%，**不是**中间版本之间的 52%。
+模拟器以 20:9 为基准，调整换牌、选角、重投、战报与回放。按内容去重，图片索引与包体数据见[发布事实](docs/FACTS.md)。
 
 > **🧩 非常规牌组码**：首页那张“3 个相同角色 + 30 张相同卡”的牌组图，是用
 > **[牌组码工具](./tools/deckcode/README.md)** 生成的**非常手段**牌组，不是正常可对战牌组；
@@ -77,7 +76,7 @@
 | 应用形态 | 浏览器网页 | 安卓 APK（WebView 壳，可离线装） |
 | 权限 | — | **零权限**（连 INTERNET 都没有） |
 | 界面 | 桌面网页布局 | 按手机 20:9 重做的手游布局 + 原神风皮肤 |
-| AI | 网页端对弈 | 本地多线程搜索 + 可自我迭代的训练器 |
+| AI | 网页端对弈 | 本地公平策略、短线推演和观战控制 |
 
 ## 二、功能
 
@@ -87,10 +86,11 @@
 - 对局日志逐帧回放，可导出复盘；
 - 对局可选 20:9 等比、拉伸填充、自适应；20:9 下三者统一，其他比例下按偏好调整。
 
+- 观战支持暂停、单步、1/2/4 倍速和双方手牌；结算可同局重来或交换先手。
+
 ### 2. 牌组库
-- 社区牌组 4,557 套，带**胜率、对局数、同风格对比、五段打法说明**；
-- 按流派、元素、来源、作者、卡牌筛选；
-- 支持本地训练；注意[对手平局记录偏差](docs/KNOWN-ISSUES.zh.md)。
+- 7.3.0 内置 4,912 套，按角色、卡牌和来源筛选，可复制分享码、生成牌组图。
+- 本地测试按逐局结果统计；旧版胜率和本地战绩分开，详见[统计边界](docs/KNOWN-ISSUES.zh.md)。
 
 ### 3. 卡组实验室
 - 输入对手牌组码，用本地 AI 搜索候选构筑并比较样本结果；并非穷举或必胜保证。
@@ -108,15 +108,14 @@
 - 摆好一键开局，或导出局面快照；
 - 打完回到编辑器继续改，不用从头摆。
 
-### 6. AI 训练器（电脑端）
-- Node 写的多线程自我对弈训练器，和手机端同一套 AI；
-- 训练经验与牌库的历史统计不是同一组数据；不保证更多训练必然提高胜率。
-- 导出的 `gitcg-trained-ai-*.json` 可在工具里「设置 → 导入 AI 数据」回灌手机；
-- 详见 [docs/TRAINER.zh.md](./docs/TRAINER.zh.md)。
+### 6. AI 与复盘
+- 默认「认真」不主动放水；「标准」「休闲」可能选择其他安全进攻技能。节奏不决定搜索深度。
+- 对局准备可指定牌组码、抽取牌组或现场自组。实验室可另存缓存日志；备份战绩不等于备份回放。
+- [当前策略与研发阶段](docs/HANDOFF-183.zh.md)与[旧训练器记录](docs/TRAINER.zh.md)分开；不会自动训练。
 
 ## 三、界面预览
 
-> 以下为历史界面示意，非 180 逐像素截图。新版行为和测量范围见 [UI](docs/UI.zh.md) 与 [验收](docs/TESTING.zh.md)。
+> 以下为历史界面示意，非 183 逐像素截图。新版行为和测量范围见 [UI](docs/UI.zh.md) 与 [验收](docs/TESTING.zh.md)。
 
 <table>
 <tr>
@@ -144,8 +143,8 @@
 
 - 手机端 APK：`WebView` → `hub 首页` → 模拟器 / 牌组库 / 组牌器 / 摆盘器 / 关于；
 - 模拟器依赖 `core 引擎` 与 `ai 搜索`；牌组库依赖 `deck-library.json`；
-- AI 搜索读取 `经验库`；摆盘器复用 `core` 引擎；
-- 电脑训练器通过「导入经验包」把结果写回 `经验库`。
+- 正式策略使用可见信息，不加载旧经验权重；摆盘器复用 `core` 引擎；
+- 逐局账本、旧版统计和逐帧回放分别保存。
 
 
 ## 五、目录结构
@@ -182,14 +181,14 @@
 
 ## 六、快速开始
 
-手机使用见 [安装](docs/INSTALL.zh.md) 和 [使用指南](docs/USER-GUIDE.zh.md)。源码复现要求合法持有同版发布资源，**不是裸 dist 打包**。在干净的 v0.11.180 检出中执行：
+手机使用见 [安装](docs/INSTALL.zh.md) 和 [使用指南](docs/USER-GUIDE.zh.md)。源码复现要求合法持有 180、183 两版发布资源，**不是裸 dist 打包**。在干净的 v0.11.183 检出中执行：
 
 ```sh
 sh build-oneclick.sh --check
-sh build-oneclick.sh --from-apk /path/to/gitcg-tool-0.11.180-7.3.0.apk
+sh build-oneclick.sh --from-apk /path/to/180.apk /path/to/183.apk
 ```
 
-输出未签名 `out/repro180/aligned.apk`，不创建证书。详见 [完整流程](docs/BUILD.zh.md) 和 [下一版改造注意事项](docs/HANDOFF-180.zh.md)。
+输出未签名 `out/repro183/aligned.apk`，不创建证书。详见 [完整流程](docs/BUILD.zh.md) 和 [下一版改造注意事项](docs/HANDOFF-183.zh.md)。
 
 ## 七、文档
 
@@ -200,7 +199,7 @@ sh build-oneclick.sh --from-apk /path/to/gitcg-tool-0.11.180-7.3.0.apk
 | [android/README.md](./android/README.md) | 安卓壳：入口、资源路由、签名与校验 |
 | [docs/DEVLOG.zh.md](./docs/DEVLOG.zh.md) | 迭代记录：每个版本改了什么、问题根因 |
 | [docs/PITFALLS.zh.md](./docs/PITFALLS.zh.md) | 踩坑清单：现象 / 根因 / 解法 |
-| [docs/TRAINER.zh.md](./docs/TRAINER.zh.md) | 训练器设计、参数、经验导出与回灌 |
+| [docs/TRAINER.zh.md](./docs/TRAINER.zh.md) | 历史训练器设计，非正式策略 |
 | [docs/ASSETS.zh.md](./docs/ASSETS.zh.md) | 卡面 / 数据 / 牌组库抓取说明 |
 | [docs/DOC-STANDARD.md](./docs/DOC-STANDARD.md) | **文档规范**：必备结构、事实核对、自检脚本 |
 | [docs/FACTS.md](docs/FACTS.md) | 发布摘要、样本版本、逻辑资源与物理条目 |
@@ -208,38 +207,35 @@ sh build-oneclick.sh --from-apk /path/to/gitcg-tool-0.11.180-7.3.0.apk
 | [docs/DECK-IMAGE.zh.md](./docs/DECK-IMAGE.zh.md) | **牌组图**：入口、输出规格（尺寸/体积）、实现位置与改法 |
 | [docs/DATA.zh.md](./docs/DATA.zh.md) | 牌组码编码、牌组库条目、AI 经验包、缓存键 |
 | [docs/UI.zh.md](./docs/UI.zh.md) | **界面规范**：三种布局、分档、按钮与验收 |
-| [docs/TESTING.zh.md](./docs/TESTING.zh.md) | 单测、离线导入、训练统计、14 内核确认按钮验收 |
+| [docs/TESTING.zh.md](./docs/TESTING.zh.md) | 183 固定验收、专项回归与 180 历史测试 |
 | [docs/ROADMAP.zh.md](./docs/ROADMAP.zh.md) | 路线图 |
 | [docs/USER-GUIDE.zh.md](./docs/USER-GUIDE.zh.md) | 带图新手指南：从首页到打一局 |
 | [docs/INSTALL.zh.md](./docs/INSTALL.zh.md) | 安装、系统要求、卸载与重置 |
 | [docs/GLOSSARY.zh.md](./docs/GLOSSARY.zh.md) | 术语表（对局 / 工具 / AI） |
-| [docs/AI.zh.md](./docs/AI.zh.md) | **AI 原理、强度定位、强度旋钮、局限** |
-| [docs/AI-实现详解.zh.md](./docs/AI-实现详解.zh.md) | **AI 全景实现详解**：代码走读、搜索/价值/策略/DMC、术语表、44 维特征 |
-| [docs/AI-ROADMAP.zh.md](./docs/AI-ROADMAP.zh.md) | **14 个 AI 组件路线图、阶段门槛、成本** |
+| [docs/AI.zh.md](./docs/AI.zh.md) | **AI 2.0 原理、难度与局限** |
+| [docs/AI-实现详解.zh.md](./docs/AI-实现详解.zh.md) | **旧版 AI 实现归档**：代码走读、搜索/价值/策略/DMC、术语表、44 维特征 |
+| [docs/AI-ROADMAP.zh.md](./docs/AI-ROADMAP.zh.md) | **历史：14 个 AI 组件路线图、阶段门槛、成本** |
 | [docs/KNOWN-ISSUES.zh.md](./docs/KNOWN-ISSUES.zh.md) | **已知问题与限制、规避方式** |
 | [CHANGELOG.md](./CHANGELOG.md) | 版本更新日志 |
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | 贡献指南 |
 | [SECURITY.md](./SECURITY.md) | 隐私与权限声明 |
 
-> 180 包内开发资料是历史快照，接手以本标签文档和可重跑验证为准。
+> 183 包内九份资料与标签源文档同步，旧截图与旧实验仅作历史参考。
 
 ## 八、FAQ
 
 ### Q：这个工具还会更新吗？后续版本怎么办？
-**A：** 本版界面阶段收官，不等于承诺停更或跟进每一轮官方内容。下一版见 [维护](docs/MAINTENANCE.zh.md)。
+**A：** 本版推进基础战术，不等于承诺停更或跟进每一轮官方内容。下一版见 [维护](docs/MAINTENANCE.zh.md)。
 
 ### Q：为什么不直接发完整源码包（含素材）？
-**A：** 素材版权归米哈游，Git 不附完整游戏美术；复现依赖有权使用的同版正式 APK，详见构建说明。
+**A：** 素材版权归米哈游，Git 不附完整游戏美术；复现依赖有权使用的 180、183 正式 APK，详见构建说明。
 
 ### Q：为什么 APK 连 INTERNET 权限都没有？
 **A：** 安卓壳用 `WebViewClient.shouldInterceptRequest` 从 `assets/` 直接出内容，
 不需要网络栈；origin 固定 `http://127.0.0.1:8765` 以便 localStorage 有稳定域。
 
 ### Q：AI 有多强？
-**A：** 诚实定位：不比熟练玩家强，靠搜索预算和经验库堆出来的稳定度；
-胜率数据来自自我对弈，不含人类对局。**AI 研究线已于 2026-11-28 封存**，
-最终结论见 [AI 终结报告](./artifacts/ai/AI-终结报告-2026-11-28.md)。
-搜索版对启发式约 60%，DMC 尝试（0.1ms/手）只到 150ms 搜索水平，未达上线门槛。
+**A：** 183 的固定测试检查动作、支付和隐藏信息隔离，不是胜率评测。AI 仍可能低估抽牌、随机入堆和先装备后爆发。尚无充分证据判断相对旧版或熟练玩家的胜率。
 
 ### Q：能在电脑上用吗？
 **A：** 可在浏览器调试；开发服务器不等同完整安卓包，离线图片需先展开别名。

@@ -44,44 +44,17 @@ import { DetailLogViewer } from "@gi-tcg/detail-log-viewer";
 import { DEFAULT_ASSETS_MANAGER, getNameSync } from "@gi-tcg/assets-manager";
 import {
   buildDeck,
-  cardWeights,
-  characterWeights,
-  createAi,
-  createLearning,
-  pickDmcAction,
-  recordGame,
-  styleOfDeck,
-  type PolicyWeights,
-} from "@gi-tcg/ai";
-import { loadLearning, saveLearning } from "./learning-storage";
+} from '@gi-tcg/ai';
+import {project32} from './replay-projection.js';
+import {duel} from './duel';
+import type {AiSettings} from './ai-settings-store';
+import { appendMatches, newId } from "./match-ledger";
 import { sortCardsForShare } from "./deck-order";
-import { deckKey, storedKey } from "./deck-identity";
-import { loadAiFlags } from "./ai-flags";
+import {remember,describeDeck} from './opponents';
 import { writeCacheLog } from "./native";
-import { SearchClient, searchParallel } from "./search-client";
 import mergeErrorCause from "merge-error-cause";
 
 export type LocalPlayMode = "pvp" | "ai" | "aiai";
-
-/**
- * DMC 权重按 URL 缓存；加载失败返回 null。
- * 调用方拿到 null 时 `selectAction` 返回 null，AiPlayer 会自动回退启发式。
- */
-const dmcWeightsCache = new Map<string, Promise<PolicyWeights | null>>();
-
-function loadDmcWeights(url: string): Promise<PolicyWeights | null> {
-  const cached = dmcWeightsCache.get(url);
-  if (cached) {
-    return cached;
-  }
-  const pending = fetch(url)
-    .then((response) => (response.ok ? (response.json() as Promise<PolicyWeights>) : null))
-    .catch(() => null);
-  dmcWeightsCache.set(url, pending);
-  return pending;
-}
-
-
 
 export interface StandaloneParentProps {
   logs?: GameStateLogEntry[];
@@ -99,26 +72,8 @@ export interface StandaloneParentProps {
   version: Version;
   /** 双人 / 人机 / 机机 */
   playMode?: LocalPlayMode;
-  /** AI 每步思考时间（毫秒） */
-  aiDelayMs?: number;
-  /** 人机对战时让 AI 现场自组牌组 */
-  aiBuildsDeck?: boolean;
-  /** 是否开启搜索（"深想"） */
-  aiThinking?: boolean;
-  /** 单步思考预算 */
-  aiThinkBudgetMs?: number;
-  /** 明牌模式：AI 能看到对手手牌/牌堆（作弊，但方便验证强度） */
-  aiPerfectInfo?: boolean;
-  /** 风格偏好：auto=按牌组，fixed=指定，random=每局随机，none=无风格 */
-  aiStylePref?: "auto" | "aggro" | "midrange" | "control" | "random" | "none";
-  /** 失误率（0~1），难度设定的一部分 */
-  aiBlunderRate?: number;
-  /** 模拟器高级选项里的评分权重 */
-  aiWeights?: Partial<import("@gi-tcg/ai").AiWeights>;
-  /** 组卡强度偏好 */
-  aiDeckStrength?: "strong" | "weak" | "random";
-  /** AI 是否先手（默认 true） */
-  aiGoesFirst?: boolean;
+  settings:AiSettings;
+  aiBuildsDeck?:boolean;
   /** 返回首页（对局结束/主动退出时调用） */
   onExit?: () => void;
   /** 带着快照进来时，直接从这个局面开始实况对局（不先进回放） */
@@ -180,21 +135,38 @@ export function StandaloneParent(props: StandaloneParentProps) {
     props.onExit?.();
   };
 
-  const restartGame = async () => {
+  let session:ReturnType<typeof duel>|undefined;
+  let repeat:'new'|'same'|'swap'='new';
+  let opening: GameState | undefined;
+  let starting=false;
+  const [paused,setPaused]=createSignal(false);
+  const [speed,setSpeed]=createSignal(1);
+  const [hands,setHands]=createSignal(false);
+  const [turn,setTurn]=createSignal('');
+  const [finished,setFinished]=createSignal(false);
+  const resultButton = {
+    padding: '0.5rem 1rem', 'border-radius': '999px',
+    background: 'rgba(26,22,20,.76)', color: '#f5e6c8',
+    border: '1px solid #e8dcc0', 'white-space': 'nowrap',
+  } as const;
+  const restartGame = async (mode:'new'|'same'|'swap'='new') => {
+    if(starting){return;}
+    repeat=mode;
+    session?.close();
+    uiIo.cancelRpc?.();
     recordCacheLog();
     cacheRecorded = false;
     game?.terminate();
     game = null;
+    uiIo.resetHistory();
     setStateLog([]);
     setDetailRanges([]);
     setFrameHistory([]);
     setFrameMutations([]);
     setViewingLogIndex(-1);
     setFromImport(false);
-    setAiWinRate(null);
     await startGame();
   };
-  const [aiWinRate, setAiWinRate] = createSignal<number | null>(null);
   let lastDecks: [Deck, Deck] | null = null;
   const UI_BASE = () =>
     (globalThis as { __UI_ASSET_BASE__?: string }).__UI_ASSET_BASE__ ??
@@ -322,7 +294,10 @@ export function StandaloneParent(props: StandaloneParentProps) {
     const index = viewingLogIndex();
     return stateLog()[index];
   };
+  const pauseReplay=()=>{window.clearInterval(autoTimer);setAutoPlay(false);};
+  const seek=(index:number)=>{pauseReplay();setViewingLogIndex(Math.max(0,Math.min(maxLogIndex(),Math.trunc(index)||0)));};
   const showLogIndex = (index: number) => {
+    pauseReplay();
     setViewingLogIndex(index);
     document.body.classList.toggle("replaying", index >= 0);
   };
@@ -382,69 +357,23 @@ export function StandaloneParent(props: StandaloneParentProps) {
     if (cur.currentTurn !== prev.currentTurn) {
       parts.push(cur.currentTurn === 0 ? "切换为先手行动" : "切换为后手行动");
     }
-    type MaybeState = {
-      players?: { handCard?: unknown[]; dice?: unknown[] }[];
-    };
-    const cp = cur as unknown as MaybeState;
-    const pp = prev as unknown as MaybeState;
-    const handLen = (s: MaybeState) =>
-      (s.players?.[0]?.handCard?.length ?? 0) +
-      (s.players?.[1]?.handCard?.length ?? 0);
-    const handDelta = handLen(cp) - handLen(pp);
-    if (handDelta < 0) {
-      parts.push(`打出 ${-handDelta} 张手牌`);
-    } else if (handDelta > 0) {
-      parts.push(`抽 ${handDelta} 张牌`);
-    }
-    const diceLen = (s: MaybeState) =>
-      (s.players?.[0]?.dice?.length ?? 0) +
-      (s.players?.[1]?.dice?.length ?? 0);
-    const diceDelta = diceLen(cp) - diceLen(pp);
-    if (diceDelta !== 0) {
-      parts.push(`骰子 ${diceDelta > 0 ? "+" : ""}${diceDelta}`);
-    }
-    // 谁挨了多少打、谁被击倒、抽到了哪张牌
-    type CharLike = {
-      health?: number;
-      definitionId?: number;
-      definition?: { id?: number };
-    };
-    type PlayerLike = {
-      handCard?: { definitionId?: number }[];
-      character?: (CharLike | null)[];
-    };
-    type StateLike = { players?: PlayerLike[] };
-    const cs2 = cur as unknown as StateLike;
-    const ps2 = prev as unknown as StateLike;
-    const charName = (c?: CharLike | null) => {
-      const id = c?.definition?.id ?? c?.definitionId;
-      return id ? (DEFAULT_ASSETS_MANAGER.getNameSync(id) ?? `#${id}`) : "角色";
-    };
-    for (let who = 0; who < 2; who++) {
-      const before = ps2.players?.[who]?.character ?? [];
-      const after = cs2.players?.[who]?.character ?? [];
-      for (let k = 0; k < after.length; k++) {
-        const from = before[k]?.health ?? 0;
-        const to = after[k]?.health ?? 0;
-        if (to < from) {
-          parts.push(
-            `${charName(after[k])} -${from - to} 血` +
-              (to <= 0 ? "（被击倒）" : `（剩 ${to}）`),
-          );
-        }
+    const hands=(state:GameState)=>state.players.reduce((sum,p)=>sum+p.hands.length,0);
+    const handDelta=hands(cur)-hands(prev);
+    if(handDelta!==0){parts.push(`手牌${handDelta>0?'增加':'减少'} ${Math.abs(handDelta)} 张`);}
+    const dice=(state:GameState)=>state.players.reduce((sum,p)=>sum+p.dice.length,0);
+    const delta=dice(cur)-dice(prev);
+    if(delta!==0){parts.push(`骰子 ${delta>0?'+':''}${delta}`);}
+    const name=(c:{definition:{id:number}})=>DEFAULT_ASSETS_MANAGER.getNameSync(c.definition.id)??`#${c.definition.id}`;
+    for(const who of [0,1] as const){
+      const before=prev.players[who],after=cur.players[who];
+      for(const c of after.characters){
+        const from=before.characters.find(v=>v.id===c.id)?.variables.health??0,to=c.variables.health;
+        if(to<from){parts.push(`${name(c)} -${from-to} 血`+(to<=0?'（被击倒）':`（剩 ${to}）`));}
       }
-      const hadIds = new Set(
-        (ps2.players?.[who]?.handCard ?? []).map((c) => c.definitionId),
-      );
-      const drawn = (cs2.players?.[who]?.handCard ?? []).filter(
-        (c) => c.definitionId && !hadIds.has(c.definitionId),
-      );
-      if (drawn.length > 0) {
-        parts.push(
-          `${who === 0 ? "先手" : "后手"}抽到「${drawn
-            .map((c) => DEFAULT_ASSETS_MANAGER.getNameSync(c.definitionId!) ?? "?")
-            .join("」「")}」`,
-        );
+      if(who===viewingWho()){
+        const ids=new Set(before.hands.map(c=>c.id));
+        const gained=after.hands.filter(c=>!ids.has(c.id));
+        if(gained.length){parts.push(`我方获得「${gained.map(name).join('」「')}」`);}
       }
     }
     if (parts.length === 1) {
@@ -485,7 +414,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
     showLogIndex(stateLog().length - 1);
   };
   const maxLogIndex = () => {
-    return stateLog().length - (fromImport() ? 1 : 2);
+    return Math.max(0,stateLog().length-1);
   };
 
   let autoTimer = 0;
@@ -493,12 +422,9 @@ export function StandaloneParent(props: StandaloneParentProps) {
     window.clearInterval(autoTimer);
     autoTimer = window.setInterval(() => {
       setViewingLogIndex((index) => {
-        if (index >= maxLogIndex()) {
-          window.clearInterval(autoTimer);
-          setAutoPlay(false);
-          return index;
-        }
-        return index + 1;
+        const next=Math.min(index+1,maxLogIndex());
+        if(next===maxLogIndex()){pauseReplay();}
+        return next;
       });
     }, 800 / autoSpeed());
   };
@@ -549,10 +475,6 @@ export function StandaloneParent(props: StandaloneParentProps) {
     if (game !== null) {
       setStateLog((logs) => [...logs, { state, canResume }]);
       setDetailRanges((ranges) => [...ranges, game?.detailLog.length ?? 0]);
-      if (!canResume) {
-        // 对局结束帧：立即写缓存日志（不等页面退出，避免中途返回漏记）
-        recordCacheLog();
-      }
       // 深拷贝：历史块是同一个数组引用，不拷贝的话每一帧都会变成最终内容
       setFrameHistory((frames) => [
         ...frames,
@@ -564,6 +486,10 @@ export function StandaloneParent(props: StandaloneParentProps) {
         ...frames,
         Array.isArray(mutations) ? (mutations as unknown[]) : [],
       ]);
+      // Non-resumable frames also occur during normal skills and draws.
+      if (state.phase === 'gameEnd') {
+        recordCacheLog();
+      }
     }
   };
 
@@ -575,103 +501,6 @@ export function StandaloneParent(props: StandaloneParentProps) {
         `游戏出现了内部错误！请点击主窗口下方“导出日志”按钮生成日志文件，并反馈至 GitHub Issue，thanks~\n${merged.message}\n${merged.stack}`,
       );
     }
-  };
-
-  let searchClient: SearchClient | null = null;
-  const getSearchClient = () => (searchClient ??= new SearchClient());
-  let lastPonderAt = 0;
-
-  const styleFor = (deck: Deck) => {
-    const pref = props.aiStylePref ?? "auto";
-    if (pref === "auto") {
-      return styleOfDeck(deck);
-    }
-    if (pref === "random") {
-      return "random" as const;
-    }
-    if (pref === "none") {
-      return "midrange" as const;
-    }
-    return pref;
-  };
-  /**
-   * 本地对局经验 → 单卡先验：胜率高于 50% 的牌轻微加权，低于的轻微减权。
-   * 幅度限制在 ±0.25，避免几局样本把评分带偏。
-   */
-  const cardPriorsFromLearning = () => {
-    const learning = loadLearning();
-    if (!learning) {
-      return undefined;
-    }
-    const priors = new Map<number, number>();
-    for (const [rawId, entry] of Object.entries(learning.cards ?? {})) {
-      const games = (entry.games ?? 0) - (entry.draws ?? 0);
-      if (games < 6) {
-        continue;
-      }
-      const rate = (entry.wins ?? 0) / games;
-      const bonus = Math.max(-0.25, Math.min(0.25, (rate - 0.5) * 0.8));
-      priors.set(Number(rawId), bonus);
-    }
-    return priors.size > 0 ? priors : undefined;
-  };
-  const aiFlags = loadAiFlags();
-  const createAiFor = (who: 0 | 1, game: Game, deck: Deck) => {
-    const style = styleFor(deck);
-    const dmcModel = aiFlags.dmc?.enabled ? aiFlags.dmc.model : null;
-    return createAi({
-      who,
-      style,
-      blunderRate: props.aiBlunderRate ?? 0,
-      weights: props.aiWeights as never,
-      cardPriors: cardPriorsFromLearning(),
-      // 开搜索时，思考时间已经由搜索预算承担，不再叠加人为延时
-      delayMs: props.aiThinking ? 0 : (props.aiDelayMs ?? 700),
-      name: who === CHILD_WHO ? "AI·先手" : "AI·后手",
-      // 让评分能分辨"只能打破的盾"和"会自己到期的盾"
-      data: getData(props.version),
-      log: import.meta.env.DEV ? console.debug : undefined,
-      selectAction: dmcModel
-        ? async (request) => {
-            const weights = await loadDmcWeights(dmcModel);
-            if (!weights) {
-              return null;
-            }
-            return pickDmcAction(weights, request.action, game.state, {
-              who,
-              data: getData(props.version),
-              // "random" 是 AiPlayer 的随机风格，DMC 只认三种具体风格
-              style: style === "random" ? undefined : style,
-            });
-          }
-        : props.aiThinking && aiFlags.search.enabled
-        ? async (request, context) => {
-            const outcome = await searchParallel({
-              version: props.version,
-              who,
-              budgetMs: props.aiThinkBudgetMs ?? aiFlags.search.budgetMs,
-              valueMode: "v2",
-              nnEnabled: aiFlags.valueNet.enabled,
-              tableEnabled: aiFlags.valueTable.enabled,
-              searchEnabled: aiFlags.search.enabled,
-              stateLog: JSON.stringify(
-                serializeGameStateLog([{ state: game.state, canResume: true }]),
-              ),
-              request,
-              perfectInformation: props.aiPerfectInfo,
-              heuristicScores: Object.fromEntries(
-                context.heuristicScores.map((entry) => [entry.index, entry.score]),
-              ),
-            });
-            return outcome
-              ? {
-                  chosenActionIndex: outcome.chosenActionIndex,
-                  usedDice: outcome.usedDice,
-                }
-              : null;
-          }
-        : undefined,
-    });
   };
 
   /** 现场自组出来的牌必须先过组牌器规则 + 引擎校验，不合法就重抽/回退 */
@@ -690,66 +519,33 @@ export function StandaloneParent(props: StandaloneParentProps) {
   };
 
   const createGame = async (state?: GameState) => {
+    // Initial shuffle is independent of randomSeed. Reuse the immutable
+    // opening, not the finished game's state or another shuffled deck.
+    if (!state && repeat !== 'new' && opening) {
+      state = repeat === 'swap'
+        ? { ...opening, currentTurn: opening.currentTurn === 0 ? 1 : 0 }
+        : opening;
+      opening = state;
+      repeat = 'new';
+    }
     if (!state) {
-      // 现场自组：一半概率直接取「对局日志牌组池」里的高分牌组（利用），一半概率现组（探索）
-      let libraryPick: { characters: number[]; cards: number[] } | null = null;
-      if (playMode() !== "pvp" && props.aiBuildsDeck && Math.random() < 0.5) {
-        try {
-          const res = await fetch("/data/ai-deck-pool.json");
-          const pool = (await res.json()) as { c: number[]; k: number[]; w: number }[];
-          if (Array.isArray(pool) && pool.length > 0) {
-            // 按权重偏向高胜率，但不完全固定
-            const weights = pool.map((item) => Math.max(0.05, item.w - 0.45));
-            const total = weights.reduce((a, b) => a + b, 0);
-            let roll = Math.random() * total;
-            const picked = pool.findIndex((_, i) => {
-              roll -= weights[i];
-              return roll <= 0;
-            });
-            const item = pool[picked >= 0 ? picked : 0];
-            libraryPick = { characters: [...item.c], cards: [...item.k] };
-          }
-        } catch {
-          libraryPick = null;
-        }
-      }
-
       let deck0: Deck;
-      if (playMode() !== "pvp" && props.aiBuildsDeck) {
+      if (playMode() !== 'pvp' && props.aiBuildsDeck) {
         const deckData = await DEFAULT_ASSETS_MANAGER.getDeckData();
         const buildOnce = () =>
-          libraryPick ??
           buildDeck({
             deckData,
             seed: Math.floor(Math.random() * 1e9),
-            cardWeights: (() => {
-              const learning = loadLearning();
-              return learning ? cardWeights(learning) : undefined;
-            })(),
-            characterWeights: (() => {
-              const learning = loadLearning();
-              return learning ? characterWeights(learning) : undefined;
-            })(),
-            deckWinRates: (() => {
-              const learning = loadLearning();
-              if (!learning) return undefined;
-              return new Map(
-                Object.entries(learning.decks).map(([key, record]) => [
-                  key,
-                  (record.wins + 1) / (record.games + 2),
-                ]),
-              );
-            })(),
-            deckStrength: props.aiDeckStrength ?? "strong",
+            deckStrength:'random',
             log: import.meta.env.DEV ? console.debug : undefined,
           });
         // 组牌器规则 + 引擎校验，不合法就重抽；实在不行回退到玩家给的牌组
         let legal: Deck | null = null;
         for (let attempt = 0; attempt < 5 && !legal; attempt++) {
           legal = await ensureLegalAiDeck(buildOnce(), deckData);
-          libraryPick = null;
         }
-        deck0 = legal ?? DEFAULT_ASSETS_MANAGER.decode(props.deck0);
+        if(!legal){throw new Error('未能生成合法牌组，请重试');}
+        deck0=legal;
         // 出码前统一成规范顺序（天赋→装备→支援→事件→料理），和游戏内导出一致
         deck0 = {
           characters: [...deck0.characters],
@@ -758,69 +554,21 @@ export function StandaloneParent(props: StandaloneParentProps) {
       } else {
         deck0 = DEFAULT_ASSETS_MANAGER.decode(props.deck0);
       }
-      if (playMode() !== "pvp" && props.aiBuildsDeck) {
+      if(playMode()!=='pvp'){
         setAiDeckCode(DEFAULT_ASSETS_MANAGER.encode(deck0));
-        // 现场自组的牌组同步进牌组库（来源：自添加）；同一套只留一份
-        try {
-          const KEY = "gi-tcg-user-decks-v1";
-          const stored: Array<{ chars: number[]; cards: number[]; code: string }> = JSON.parse(
-            localStorage.getItem(KEY) ?? "[]",
-          );
-          const fp = deckKey(deck0.characters, deck0.cards, "composition");
-          const exists = Array.isArray(stored) && stored.some((item) => storedKey(item) === fp);
-          if (fp && Array.isArray(stored) && !exists && stored.length < 200) {
-            const list = stored;
-            list.unshift({
-              id: `ai-built-${Date.now().toString(36)}`,
-              code: DEFAULT_ASSETS_MANAGER.encode(deck0),
-              chars: [...deck0.characters],
-              cards: [...deck0.cards],
-              title: `AI 自组 · ${new Date().toLocaleDateString("zh-CN")}`,
-              tags: ["AI 自组"],
-              elements: [],
-              nations: [],
-              weapons: [],
-              tier: "?",
-              style: "midrange",
-              source: "ai-built",
-              popularity: 1,
-              winRate: 0.5,
-              rawWinRate: 0.5,
-              games: 0,
-              author: null,
-              note: "模拟器里勾选「AI 牌组现场自组」后由 AI 自动组出",
-              createdAt: Math.floor(Date.now() / 1000),
-              authorTags: ["AI 自组"],
-              role: "AI 自组",
-              guide: {
-                open: "还没训练过，先按费用曲线打。",
-                mid: "中期看核心角色能否站住。",
-                watch: "可以到牌组详情里点「训练这套牌」补样本。",
-                weak: "未知。",
-                verdict: "AI 现场自组的牌组，战绩随训练累积。",
-              },
-              guideSource: "ai-built",
-              counters: [],
-              counteredBy: [],
-            } as never);
-            localStorage.setItem(KEY, JSON.stringify(list));
-          }
-        } catch {
-          // 存储不可用时不影响开局
-        }
       }
       const deck1 = DEFAULT_ASSETS_MANAGER.decode(props.deck1);
       lastDecks = [deck0, deck1];
       setTravelerAvatar(Math.random() < 0.5 ? "lumine" : "aether");
       state = Game.createInitialState({
         decks: [deck0, deck1],
+        randomSeed:Math.floor(Math.random()*1e9)+1,
         data: getData(props.version),
         versionBehavior: props.version,
       });
-      // 默认 player 0（AI）先手；想让玩家先手时把先手权交给 player 1
-      if (props.aiGoesFirst === false) {
-        (state as { currentTurn: 0 | 1 }).currentTurn = PARENT_WHO;
-      }
+      const first=playMode()==='pvp'?0:props.settings.first==='random'?Number(Math.random()<0.5):Number(props.settings.first==='second');
+      state={...state,currentTurn:first===0?0:1};
+      opening=state;repeat='new';
     }
     await setAsyncContext(true);
     const game = new Game(state);
@@ -829,62 +577,23 @@ export function StandaloneParent(props: StandaloneParentProps) {
       throw new Error("已退出对局");
     }
     Object.assign(window, { theGame: game });
-    game.onPause = pause;
+    setPaused(false);setSpeed(1);setHands(false);setFinished(false);
+    game.onPause=async(s,m,c)=>{
+      if(disposed || (window as Window & {theGame?:Game}).theGame!==game){return;}
+      setTurn(`第${s.roundNumber}回合 · ${s.currentTurn===0?'甲':'乙'}方`);
+      if(s.phase==='gameEnd'){setFinished(true);}
+      await pause(s,m,c);
+    };
     game.players[PARENT_WHO].io = uiIo;
     if (playMode() === "pvp") {
       game.players[CHILD_WHO].io = childIo;
     } else {
-      const withPonder = (ai: ReturnType<typeof createAiFor>, who: 0 | 1) => ({
-        notify: (notification: { state?: { currentTurn: number } }) => {
-          ai.notify(notification as never);
-          if (!props.aiThinking || playMode() !== "ai") {
-            return;
-          }
-          const state = notification.state;
-          // 对手（人类）回合时，用等待时间估算当前胜率
-          if (!state || state.currentTurn === who) {
-            return;
-          }
-          const now = Date.now();
-          if (now - lastPonderAt < 4000) {
-            return;
-          }
-          lastPonderAt = now;
-          void getSearchClient()
-            .ponder({
-              version: props.version,
-              who,
-              budgetMs: 2500,
-              valueMode: "v2",
-              nnEnabled: aiFlags.valueNet.enabled,
-              tableEnabled: aiFlags.valueTable.enabled,
-              searchEnabled: aiFlags.search.enabled,
-              perfectInformation: props.aiPerfectInfo,
-              stateLog: JSON.stringify(
-                serializeGameStateLog([{ state: game.state, canResume: true }]),
-              ),
-            })
-            .then((estimate) => {
-              if (estimate !== null) {
-                setAiWinRate(estimate);
-              }
-            });
-        },
-        rpc: (request: Parameters<typeof ai.rpc>[0]) => ai.rpc(request),
-      });
-
-      const aiDeck = lastDecks?.[CHILD_WHO] ?? { characters: [], cards: [] };
-      game.players[CHILD_WHO].io = withPonder(
-        createAiFor(CHILD_WHO, game, aiDeck),
-        CHILD_WHO,
-      );
+      const current=duel(props.settings,props.version,state.config.randomSeed,uiIo.waitForBoard);
+      session=current;
+      game.players[CHILD_WHO].io=current.player(CHILD_WHO);
       if (playMode() === "aiai") {
         // 后手方也是 AI；顺便把通知转给棋盘，让人类能观战
-        const secondAi = createAiFor(
-          PARENT_WHO,
-          game,
-          lastDecks?.[PARENT_WHO] ?? { characters: [], cards: [] },
-        );
+        const secondAi=current.player(PARENT_WHO);
         game.players[PARENT_WHO].io = {
           notify: (notification) => {
             secondAi.notify(notification);
@@ -898,11 +607,22 @@ export function StandaloneParent(props: StandaloneParentProps) {
   };
 
   const startGame = async () => {
+    if(starting){return;}
+    starting=true;
     try {
       if (playMode() === "pvp") {
         await showPopup();
       }
       const initialGame = await createGame();
+      if(playMode()!=='pvp' && aiDeckCode()){remember(aiDeckCode()!);}
+      const first = initialGame.state.currentTurn;
+      const seed = initialGame.state.config.randomSeed;
+      let failed = false;
+      const observe = initialGame.onIoError;
+      initialGame.onIoError = (error) => {
+        failed = true;
+        observe?.(error);
+      };
       game = initialGame;
       setOrientation("landscape");
       initialGame
@@ -911,13 +631,23 @@ export function StandaloneParent(props: StandaloneParentProps) {
           if (disposed || initialGame !== game) {
             return winner;
           }
-          if (playMode() !== "pvp" && lastDecks) {
-            // 人机/机机对局结果也记进长期对局日志
-            const learning = loadLearning() ?? createLearning();
-            recordGame(learning, lastDecks, winner, props.version.slice(1));
-            saveLearning(learning);
+          session?.close();
+          if(initialGame.state.phase!=='gameEnd'){return winner;}
+          recordCacheLog();
+          setFinished(true);
+          if (!failed && playMode() !== "pvp" && lastDecks && !fromImport()) {
+            const bots = playMode() === "aiai";
+            try {
+              appendMatches([{
+                id: newId(), rules: props.version.slice(1), at: Date.now(), seed, first, winner,
+                decks: [lastDecks[0],lastDecks[1]],
+                mode:bots?'ai-ai':'human-ai',
+              }]);
+            } catch {
+              alert("本局 AI 战绩未保存，请检查数据或存储空间。");
+            }
           }
-          if (playMode() === "aiai") {
+          if (!failed && playMode() === "aiai") {
             setRecords((previous) => [
               ...previous,
               {
@@ -934,20 +664,23 @@ export function StandaloneParent(props: StandaloneParentProps) {
           }
           return winner;
         })
-        .catch((e) => onGameError(e, initialGame));
+        .catch((e) => {if(initialGame===game){session?.close();}onGameError(e, initialGame);});
     } catch (e) {
       onGameError(e);
-    }
+    } finally {starting=false;}
   };
 
   const resumeGame = async () => {
+    pauseReplay();
     if (playMode() === "pvp") {
       await showPopup();
     }
     const logs = stateLog().slice(0, viewingLogIndex() + 1);
     childIo.cancelRpc?.();
+    session?.close();
     uiIo.cancelRpc?.();
     game?.terminate();
+    game=null;
     const latestState = logs[logs.length - 1];
     if (!latestState?.state) {
       return;
@@ -966,10 +699,18 @@ export function StandaloneParent(props: StandaloneParentProps) {
     }
     const newGame = await createGame(latestState.state);
     game = newGame;
-    newGame.start().catch((e) => onGameError(e, newGame));
+    uiIo.resetHistory(frameHistory()[logs.length-1]??[]);
     setStateLog(logs);
+    setDetailRanges(detailRanges().slice(0,logs.length));
+    setFrameMutations(frameMutations().slice(0,logs.length));
+    setFrameHistory(frameHistory().slice(0,logs.length));
     showLogIndex(-1);
     setFromImport(false);
+    newGame.start().then(() => {
+      if (newGame === game && newGame.state.phase === 'gameEnd') {
+        recordCacheLog();
+      }
+    }).catch((e) => onGameError(e, newGame)).finally(()=>{if(newGame===game){session?.close();}});
   };
 
   const exportRecords = () => {
@@ -1001,6 +742,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
   let detailDialog!: HTMLDialogElement;
   const [detailLog, setDetailLog] = createSignal<readonly DetailLogEntry[]>([]);
   const showDetail = () => {
+    pauseReplay();
     setDetailLog(
       fromImport() ? (props.importedDetailLog ?? []) : (game?.detailLog ?? []),
     );
@@ -1021,7 +763,6 @@ export function StandaloneParent(props: StandaloneParentProps) {
       return;
     }
     if ((!fromImport() || props.autoStartFromSnapshot) && stateLog().length > 1) {
-      cacheRecorded = true;
       try {
         // 引擎在结束后不再回调 pause，这里手动补最后一帧（含胜负），否则回放少了结局
         const logged = stateLog();
@@ -1030,13 +771,17 @@ export function StandaloneParent(props: StandaloneParentProps) {
           finalState && logged[logged.length - 1]?.state !== finalState
             ? [...logged, { state: finalState, canResume: false }]
             : logged;
-        writeCacheLog(
+        cacheRecorded = writeCacheLog(
           `sim-${playMode()}-${Date.now()}.json`,
           JSON.stringify({
             kind: "gi-tcg-game-log-bundle",
             version: props.version.slice(1),
             deckCode: "",
             mode: playMode(),
+            ai: playMode() === 'pvp' ? undefined : {
+              policy: 'official-ai/r66', level: props.settings.level,
+              source: props.settings.source,
+            },
             games: [
               {
                 index: 1,
@@ -1049,11 +794,11 @@ export function StandaloneParent(props: StandaloneParentProps) {
                 }),
                 detailLog: game?.detailLog ?? [],
                 detailRanges: detailRanges(),
-                frameMutations: frameMutations(),
+                frameMutations: logs.map((_,i)=>frameMutations()[i]??[]),
                 historyBlocks: JSON.parse(
                   JSON.stringify(uiIo.getHistoryBlocks?.() ?? []),
                 ) as unknown[],
-                frameHistory: frameHistory(),
+                frameHistory: logs.map((_,i)=>frameHistory()[i]??uiIo.getHistoryBlocks?.()??[]),
               },
             ],
           }),
@@ -1065,8 +810,11 @@ export function StandaloneParent(props: StandaloneParentProps) {
   };
 
   // 页面每次离开时都尝试写缓存（bfcache / 卸载 / 关闭都能触发）
+  const hideReplay=()=>{if(document.hidden){pauseReplay();}};
+  document.addEventListener('visibilitychange',hideReplay);
   window.addEventListener("pagehide", recordCacheLog);
   onCleanup(() => {
+    document.removeEventListener('visibilitychange',hideReplay);
     disposed = true;
     recordCacheLog();
     game?.terminate();
@@ -1074,7 +822,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
     if (host.theGame === game) {
       delete host.theGame;
     }
-    searchClient?.terminate();
+    session?.close();
     window.clearInterval(autoTimer);
     document.body.classList.remove("replaying");
     window.removeEventListener("pagehide", recordCacheLog);
@@ -1088,7 +836,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
     const resolveLayoutMode = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      if (Math.abs(vw / vh - 20 / 9) < 0.03) {
+      if (Math.abs(vw / vh - 20 / 9) < 0.001) {
         return "classic";
       }
       const stored = localStorage.getItem("gitcg.gameLayout");
@@ -1100,25 +848,33 @@ export function StandaloneParent(props: StandaloneParentProps) {
     };
     const applyLayoutMode = () => {
       const mode = resolveLayoutMode();
-      const twentyToNine =
-        Math.abs(window.innerWidth / window.innerHeight - 20 / 9) < 0.03;
       document.body.dataset.gameLayout = mode;
-      document.body.dataset.mobileClassic = twentyToNine ? "yes" : "no";
+      document.body.dataset.mobileClassic = mode==='anchor' ? 'no':'yes';
+      document.documentElement.toggleAttribute('data-fixed43',mode!=='anchor');
       setLayoutMode(mode);
-      // 宽屏棋盘：锚点模式或 20:9 专用回滚（与配置页开局一致的新背景 + 全幅盒子）
-      (window as { __WIDE_BOARD__?: boolean }).__WIDE_BOARD__ =
-        mode === "anchor" || (mode === "classic" && twentyToNine);
-      // 20:9 时通知 layout.ts 用 0.11.121 原始坐标
-      (window as { __GI_CLASSIC_20X9__?: boolean }).__GI_CLASSIC_20X9__ =
-        mode === "classic" && twentyToNine;
+      (window as { __WIDE_BOARD__?: boolean }).__WIDE_BOARD__ = true;
+      (window as { __GI_CLASSIC_20X9__?: boolean }).__GI_CLASSIC_20X9__ =mode!=='anchor';
       return mode;
     };
     applyLayoutMode();
 
     // 相对定位系统：用 2400×1080 设计基准换算出舞台缩放与十字中心偏移
     const syncLayout = () => {
-      applyLayoutMode();
+      const mode=applyLayoutMode();
       const ctx = createContext(window.innerWidth, window.innerHeight);
+      const clear=mode==='classic' && Math.abs(ctx.vw/ctx.vh-20/9)>=0.001;
+      if((document.body.dataset.clear38==='yes')!==clear){
+        if(clear){document.body.dataset.clear38='yes';}else{delete document.body.dataset.clear38;}
+        (window as {AndroidHost?:{clearTableMargins?:(value:boolean)=>void}}).AndroidHost?.clearTableMargins?.(clear);
+      }
+      if(mode!=='anchor'){
+        const fit=Math.min(ctx.vw/1280,ctx.vh/576);
+        const fill=mode==='stretch'||Math.abs(ctx.vw-ctx.vh*20/9)<=1.62;
+        const sx=fill?ctx.vw/1280:fit,sy=fill?ctx.vh/576:fit;
+        const style=document.documentElement.style;
+        style.setProperty('--sx37',String(sx));style.setProperty('--sy37',String(sy));
+        style.setProperty('--x37',`${(ctx.vw-1280*sx)/2}px`);style.setProperty('--y37',`${(ctx.vh-576*sy)/2}px`);
+      }
       applyLayoutVars(ctx);
       // HUD 锚定在 20:9 舞台的右上角：距舞台边 12px/8px，按舞台缩放同比放大
       const stage = stageRect(ctx);
@@ -1182,6 +938,9 @@ export function StandaloneParent(props: StandaloneParentProps) {
       window.removeEventListener("orientationchange", syncLayout);
       document.body.classList.remove("game-active");
       delete document.body.dataset.mobileClassic;
+      delete document.body.dataset.clear38;
+      document.documentElement.removeAttribute('data-fixed43');
+      (window as {AndroidHost?:{clearTableMargins?:(value:boolean)=>void}}).AndroidHost?.clearTableMargins?.(false);
       window.removeEventListener("beforeunload", closePopup);
       window.removeEventListener("message", childGiveUpHandler);
     };
@@ -1202,11 +961,6 @@ export function StandaloneParent(props: StandaloneParentProps) {
                     ? "你的棋盘（对手：AI）"
                     : "观战：AI vs AI"}
               </span>
-              <Show when={aiWinRate() !== null && playMode() === "ai"}>
-                <span class="record-count">
-                  AI 后台评估：{Math.round((aiWinRate() ?? 0) * 100)}% 胜率
-                </span>
-              </Show>
               <button disabled={stateLog().length <= 1} onClick={enableLog}>
                 查看历史
               </button>
@@ -1215,12 +969,14 @@ export function StandaloneParent(props: StandaloneParentProps) {
                 <button onClick={exportRecords}>导出记录</button>
               </Show>
             </div>
-            <Show when={aiDeckCode()}>
-              {(code) => (
-                <div class="ai-deck-code">
-                  AI 自组牌组码：<code>{code()}</code>
-                </div>
-              )}
+            <Show when={playMode()==='aiai' && !finished()}>
+              <details class="duel-controls"><summary>{turn() || '观战控制'}</summary>
+                <button onClick={()=>{session?.pause(!paused());setPaused(!paused());}}>{paused()?'继续':'暂停'}</button>
+                <button onClick={()=>{session?.step();setPaused(true);}}>单步</button>
+                <button onClick={()=>{const value=speed()===1?2:speed()===2?4:1;session?.speed(value);setSpeed(value);}}>{speed()}×</button>
+                <button onClick={()=>setHands(!hands())}>{hands()?'收起手牌':'双方手牌'}</button>
+                <Show when={hands()}><For each={stateLog()[stateLog().length-1]?.state.players??[]}>{(p)=><p>{p.who===0?'甲':'乙'}：{p.hands.map(c=>getNameSync('CHS',c.definition.id)??c.definition.id).join('、')||'无'}</p>}</For></Show>
+              </details>
             </Show>
             <div class="gi-stage">
             <Chessboard
@@ -1235,7 +991,10 @@ export function StandaloneParent(props: StandaloneParentProps) {
                 <div
                   style={{
                     display: "flex",
-                    gap: "1rem",
+                    "flex-wrap": "wrap",
+                    "justify-content": "center",
+                    "max-width": "94vw",
+                    gap: "0.5rem",
                     "margin-top": "0.5rem",
                   }}
                 >
@@ -1251,14 +1010,15 @@ export function StandaloneParent(props: StandaloneParentProps) {
                   >
                     再来一局
                   </button>
+                  <Show when={aiDeckCode()}>
+                    <button style={resultButton} onClick={()=>alert(describeDeck(aiDeckCode()!,true)+'\n'+aiDeckCode())}>查看甲方牌组</button>
+                  </Show>
+                  <Show when={finished() && lastDecks && playMode()!=='pvp'}>
+                    <button style={resultButton} onClick={()=>void restartGame('same')}>同局重来</button>
+                    <button style={resultButton} onClick={()=>void restartGame('swap')}>交换先手</button>
+                  </Show>
                   <button
-                    style={{
-                      padding: "0.5rem 1.5rem",
-                      "border-radius": "999px",
-                      background: "transparent",
-                      color: "#e8dcc0",
-                      border: "1px solid #e8dcc0",
-                    }}
+                    style={resultButton}
                     onClick={exitToHome}
                   >
                     返回配置
@@ -1292,7 +1052,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
               </Show>
               <button
                 title="切换玩家"
-                onClick={() => setViewingWho((i) => (1 - i) as 0 | 1)}
+                onClick={() => {pauseReplay();setViewingWho((i) => (1 - i) as 0 | 1);}}
               >
                 ⇄
               </button>
@@ -1306,7 +1066,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
                 <button
                   title="后退一步"
                   disabled={viewingLogIndex() <= 0}
-                  onClick={() => setViewingLogIndex((i) => i - 1)}
+                  onClick={() => seek(viewingLogIndex()-1)}
                 >
                   ‹
                 </button>
@@ -1319,7 +1079,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
                   onInput={(e) => {
                     window.clearInterval(autoTimer);
                     setAutoPlay(false);
-                    setViewingLogIndex(Number(e.currentTarget.value));
+                    seek(Number(e.currentTarget.value));
                   }}
                 />
                 <span>
@@ -1328,7 +1088,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
                 <button
                   title="前进一步"
                   disabled={viewingLogIndex() >= maxLogIndex()}
-                  onClick={() => setViewingLogIndex((i) => i + 1)}
+                  onClick={() => seek(viewingLogIndex()+1)}
                 >
                   ›
                 </button>
@@ -1362,15 +1122,13 @@ export function StandaloneParent(props: StandaloneParentProps) {
             <div class="gi-stage">
             <StandaloneChessboard
               who={viewingWho()}
+              myPlayerInfo={{name:viewingWho()?'后手':'先手',avatarUrl:avatarUrl(viewingWho())}}
+              oppPlayerInfo={{name:viewingWho()?'先手':'后手',avatarUrl:avatarUrl(viewingWho()?0:1)}}
               state={exposeState(viewingWho(), state().state)}
               mutations={
                 (frameMutations()[viewingLogIndex()] ?? []) as never
               }
-              historyBlocks={
-                (frameHistory()[viewingLogIndex()] ??
-                  props.initialHistoryBlocks ??
-                  []) as never
-              }
+              historyBlocks={project32(stateLog(),frameMutations(),frameHistory(),fromImport()?props.initialHistoryBlocks:uiIo.getHistoryBlocks?.(),viewingLogIndex(),viewingWho()) as never}
             />
             </div>
           </>
@@ -1406,7 +1164,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
                     <button
                       class="replay-state-log-line"
                       onClick={() => {
-                        showLogIndex(i());
+                        seek(i());
                         closeDetail();
                       }}
                     >
@@ -1420,7 +1178,7 @@ export function StandaloneParent(props: StandaloneParentProps) {
             <DetailLogViewer
               logs={detailLog()}
               onSeek={(index: number) => {
-                showLogIndex(Math.min(index, maxLogIndex()));
+                const at=detailRanges().findIndex(end=>end>index);seek(at>=0?at:detailRanges().length?maxLogIndex():index);
                 closeDetail();
               }}
             />

@@ -22,10 +22,10 @@
  * 出招 = 合法且付得起的候选里 Q 分数最高的一手；训练采样时用 ε 概率随机探索。
  */
 
-import { ActionValidity, type Action, type DiceType } from "@gi-tcg/typings";
+import { type Action, type PbDiceType } from "@gi-tcg/typings";
 import { exposeState, type GameState } from "@gi-tcg/core";
 import type { GameData } from "@gi-tcg/core/data";
-import { scoreAction, type AiStyle } from "./evaluate";
+import { scoreAction } from "./evaluate";
 import { isPayable } from "./player";
 import {
   candidateFeatures,
@@ -40,7 +40,6 @@ export interface DmcWeights extends PolicyWeights {}
 export interface DmcOptions {
   who: 0 | 1;
   data: GameData;
-  style?: AiStyle;
   /** ε 探索用的随机源 */
   rng?: () => number;
   /** 以该概率在候选里随机选，默认 0（纯贪心） */
@@ -49,22 +48,12 @@ export interface DmcOptions {
 
 export interface DmcChoice {
   chosenActionIndex: number;
-  usedDice: DiceType[];
+  usedDice: PbDiceType[];
 }
 
-/**
- * 候选池：与 AI 自己的一致（合法且付得起），全都付不起时退回全部合法动作，
- * 再不行就退回全部动作——保证永远有得选。
- */
+/** No invalid fallback: an empty pool delegates to the caller. */
 function candidatePool(actions: readonly Action[]): number[] {
-  const valid = actions.flatMap((action, index) =>
-    action.validity === ActionValidity.VALID ? [index] : [],
-  );
-  const payable = valid.filter((index) => isPayable(actions[index]));
-  if (payable.length > 0) {
-    return payable;
-  }
-  return valid.length > 0 ? valid : actions.map((_, index) => index);
+  return actions.flatMap((action,index) => isPayable(action) ? [index] : []);
 }
 
 /** 给每个候选动作算 Q 分数（顺序与 `candidatePool` 一致） */
@@ -73,11 +62,11 @@ export function dmcScoreCandidates(
   actions: readonly Action[],
   state: GameState,
   options: DmcOptions,
-): ScoredCandidate[] {
-  const { who, data, style } = options;
+): (ScoredCandidate & {index:number})[] {
+  const { who, data } = options;
   const withScore = weights.usesScore ?? weights.actionDim >= 6 + 7;
   const context = withScore
-    ? { who, state: exposeState(who, state), data, style }
+    ? { who, state: exposeState(who, state), data }
     : null;
   return candidatePool(actions).map((index) => ({
     index,

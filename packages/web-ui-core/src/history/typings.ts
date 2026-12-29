@@ -205,6 +205,7 @@ export interface SelectOptionHistoryBlock {
 // }
 export interface ElementalTuningHistoryBlock {
   type: "elementalTuning";
+  cardInstance32?: number;
   indent: number;
   who: 0 | 1;
   cardDefinitionId: number;

@@ -1,14 +1,7 @@
 import { DEFAULT_ASSETS_MANAGER } from "@gi-tcg/assets-manager";
 import { encodeShareImage, shareImageExt } from "./share-image";
-import { validateDeckRules } from "./deck-rules";
-import { codeKey, deckKey, lineupKey } from "./deck-identity";
-import {
-  EXPERIENCE_SEED,
-  cardWeights,
-  characterWeights,
-  recordGame,
-  mergeLearningDedup,
-} from "@gi-tcg/ai";
+import { codeKey, deckKey } from "./deck-identity";
+import { loadLearning, importExperience, exportExperience } from "./learning-storage";
 import {
   saveTextFile,
   saveImageFile,
@@ -21,7 +14,9 @@ import {
 } from "./native";
 import type { Deck } from "@gi-tcg/core";
 import LAB_META_JSON from "./lab-meta.json";
-import { loadAiSettings } from "./ai-settings-store";
+import {officialAi} from './official-ai';
+import {loadAiSettings,concurrency} from "./ai-settings-store";
+import {watchBatch} from './batch-control';
 
 interface LabMeta {
   characters: Record<string, { n: string; e: string[] }>;
@@ -29,50 +24,16 @@ interface LabMeta {
 }
 const LAB_META = LAB_META_JSON as LabMeta;
 
-const EXP_KEY = "gi-tcg-ai-learning-v1";
-const SEED_LEARNING = structuredClone(EXPERIENCE_SEED);
-
-function loadLabLearning() {
-  try {
-    const raw = localStorage.getItem(EXP_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed?.kind === "gi-tcg-ai-learning") {
-        return parsed.games >= SEED_LEARNING.games ? parsed : structuredClone(SEED_LEARNING);
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return structuredClone(SEED_LEARNING);
-}
-
-let learning = loadLabLearning();
-let cardWeightMap = cardWeights(learning);
-let charWeightMap = characterWeights(learning);
-let gamesSinceSave = 0;
-
-function saveLabLearning() {
-  try {
-    localStorage.setItem(EXP_KEY, JSON.stringify(learning));
-    gamesSinceSave = 0;
-    updateExpStat();
-  } catch {
-    // ignore
-  }
-}
-
 const expStat = document.getElementById("expStat") as HTMLDivElement;
 const expStat2 = document.getElementById("expStat2") as HTMLDivElement;
 function updateExpStat() {
-  const text = `对局日志：${learning.games} 局 · ${Object.keys(learning.cards).length} 张牌 · 版本 ${learning.gameVersion ?? "未知"}`;
+  const learning = loadLearning();
+  const text = learning ? `本地 ${learning.gameVersion} · ${learning.games} 局 · ${Object.keys(learning.cards).length} 张牌（不含明牌和实验）` : "战绩读取失败";
   expStat.textContent = text;
   expStat2.textContent = text;
 }
 updateExpStat();
 
-type Style = "aggro" | "midrange" | "control";
-const STYLES: Record<Style, string> = { aggro: "快攻", midrange: "中速", control: "控制" };
 const ELEMENTS: Record<string, string> = {
   PYRO: "火",
   HYDRO: "水",
@@ -121,8 +82,6 @@ function damageOf(deck: Deck) {
 
 const deckInput = document.getElementById("deckCode") as HTMLTextAreaElement;
 const durationSelect = document.getElementById("duration") as HTMLSelectElement;
-const styleSelect = document.getElementById("style") as HTMLSelectElement;
-const styleHint = document.getElementById("styleHint") as HTMLDivElement;
 const startButton = document.getElementById("start") as HTMLButtonElement;
 const logEl = document.getElementById("log") as HTMLDivElement;
 const resultsEl = document.getElementById("results") as HTMLDivElement;
@@ -142,13 +101,12 @@ function toast(text: string) {
 }
 
 const cpuCount = navigator.hardwareConcurrency || 4;
-cpuEl.textContent = `检测到 ${cpuCount} 个 CPU 核心；搜索会用 ${Math.max(1, cpuCount - 1)} 个线程跑满（界面可能变卡，属正常）。`;
+cpuEl.textContent = `检测到 ${cpuCount} 核 · 使用 ${concurrency('lab')} 个对战线程`;
 
 let running = false;
 let lastTarget: Deck | null = null;
-let resultSort: "default" | "rate" | "games" | "lib" = "default";
+let resultSort: "default" | "rate" | "games" = "default";
 type ResultItem = {
-  style?: string;
   cards?: number[];
   rate: number;
   code: string;
@@ -158,8 +116,7 @@ type ResultItem = {
   elements: string[];
   damage: string;
 };
-const lists: Record<string, ResultItem[]> = { aggro: [], midrange: [], control: [], any: [] };
-const styleOrder: string[] = [];
+const lists: Record<string, ResultItem[]> = { all: [] };
 
 const opLines: string[] = [];
 function log(text: string) {
@@ -181,10 +138,6 @@ interface DeckIndexEntry {
   tags: string[];
   at: string[];
   role: string;
-  tier: string;
-  style: string;
-  w: number;
-  g: number;
   a: string;
   c?: number[];
   k?: number[];
@@ -288,10 +241,6 @@ const loadUserDecksIntoIndex = () => {
         tags: deck.tags ?? [],
         at: deck.authorTags ?? [],
         role: deck.role ?? "",
-        tier: "?",
-        style: "midrange",
-        w: deck.winRate ?? 0.5,
-        g: deck.games ?? 0,
         a: deck.author?.nickname ? `@${deck.author.nickname}` : "",
         c: deck.chars,
         k: deck.cards,
@@ -302,8 +251,6 @@ const loadUserDecksIntoIndex = () => {
   }
 };
 
-type Filters = { style: string; element: string; damage: string; character: string };
-const filters: Filters = { style: "all", element: "all", damage: "all", character: "all" };
 
 function render() {
   resultsEl.innerHTML = "";
@@ -318,11 +265,6 @@ function render() {
       if (resultSort === "games") {
         return b.games - a.games;
       }
-      if (resultSort === "lib") {
-        const wa = lookupResult(a)?.w ?? 0;
-        const wb = lookupResult(b)?.w ?? 0;
-        return wb - wa;
-      }
       return 0;
     });
     const groupTitle = "全部候选";
@@ -333,27 +275,21 @@ function render() {
     header.textContent = `${groupTitle} · ${items.length} 套`;
     resultsEl.appendChild(header);
     if (!items.length) {
-      const anyOther = styleOrder.some((other) => (lists[other] ?? []).length > 0);
-      if (!anyOther) {
-        const empty = document.createElement("div");
-        empty.className = "empty";
-        empty.textContent = "搜索中，尚无结果…";
-        resultsEl.appendChild(empty);
-      } else {
-        header.style.display = "none";
-      }
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "暂无候选牌组";
+      resultsEl.appendChild(empty);
       continue;
     }
     for (const [index, item] of items.entries()) {
       const card = document.createElement("div");
       card.className = "card";
-      card.dataset.style = style;
+      card.dataset.group = style;
       card.dataset.elements = item.elements.join(" ");
       card.dataset.damage = item.damage;
       card.dataset.chars = item.chars.join(" ");
       const known = lookupResult(item);
-      const archetype =
-        known?.role ?? known?.tags?.[0] ?? (item.style ? "实验室候选" : "候选");
+      const archetype = known ? "已收录" : "候选";
       const chips = [
         `<span class="chip">${escapeHtml(archetype)}</span>`,
         ...item.elements.map((element) => `<span class="tag">${ELEMENTS[element] ?? element}</span>`),
@@ -372,11 +308,7 @@ function render() {
       const titleLine = known
         ? `<div class="r-title">${escapeHtml(known.t)}</div>`
         : `<div class="r-title r-new">实验室新发现</div>`;
-      const metaLine = known
-        ? `<div class="r-meta">${escapeHtml(known.role || "")}${
-            known.a ? ` · ${escapeHtml(known.a)}` : ""
-          } · 牌组库 ${Math.round(known.w * 100)}%（${known.g} 局）</div>`
-        : `<div class="r-meta">牌组库未收录该站位，点卡片查看临时牌组</div>`;
+      const metaLine = known ? "" : `<div class="r-meta">牌组库未收录该站位</div>`;
       const libTagNames = known
         ? [...new Set([known.role, ...(known.at ?? []), ...(known.tags ?? [])].filter(Boolean))]
         : [];
@@ -433,143 +365,11 @@ filteredResults.addEventListener("click", (event) => {
   toast("牌组库里还没有这套，牌组码已复制");
 });
 
-function rngFactory(seed: number) {
-  let s = seed >>> 0 || 1;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
 const gamesPerDeckEl = document.getElementById("gamesPerDeck") as HTMLSelectElement | null;
 const readGamesSetting = () => {
   const value = Number(gamesPerDeckEl?.value ?? 6);
   return Number.isFinite(value) ? Math.max(2, Math.min(30, value)) : 6;
 };
-
-async function search(style: string, target: Deck, deadline: number) {
-  const { default: getData } = await import("@gi-tcg/data");
-  const { CURRENT_VERSION } = await import("@gi-tcg/core");
-  const ai = await import("@gi-tcg/ai");
-  const data = getData(CURRENT_VERSION as never);
-  const deckData = await DEFAULT_ASSETS_MANAGER.getDeckData();
-  const rng = rngFactory((Math.random() * 1e9) >>> 0);
-  let games = 0;
-  let iterations = 0;
-  let localBest: { deck: Deck; rate: number } | null = null;
-  const charKeyOf = (deck: Deck) => lineupKey(deck.characters);
-  log(`${style === "any" ? "不限风格" : STYLES[style as Style]} 开始搜索`);
-  while (running && Date.now() < deadline) {
-    const list = (lists[style] ??= []);
-    // 同角色组合最多留 2 套，剩下的算力去换别的组合
-    const localKey = localBest ? charKeyOf(localBest.deck) : null;
-    const localCount = localKey ? list.filter((item) => item.charKey === localKey).length : 0;
-    let candidate: Deck;
-    if (localBest && localCount < 2 && rng() < 0.55) {
-      candidate = ai.mutateDeck(localBest.deck, deckData, rng).deck;
-    } else {
-      // 每次重新抽角色权重，避免总是同一套热门队伍
-      const exploringWeights = new Map<number, number>();
-      for (const id of deckData.characters.keys()) {
-        exploringWeights.set(id, (charWeightMap.get(id) ?? 1) * (0.35 + rng() * 1.7));
-      }
-      candidate = ai.buildDeck({
-        deckData,
-        seed: Math.floor(rng() * 1e9),
-        deckStrength: "strong",
-        cardWeights: cardWeightMap,
-        characterWeights: exploringWeights,
-      });
-    }
-    if (style !== "any" && ai.styleOfDeck(candidate) !== style) {
-      continue;
-    }
-    const charKey = charKeyOf(candidate);
-    const positionKey = deckKey(candidate.characters, candidate.cards);
-    if (
-      !positionKey ||
-      list.some((item) => resultKey(item) === positionKey) ||
-      list.filter((item) => item.charKey === charKey).length >= 2
-    ) {
-      continue;
-    }
-    let wins = 0;
-    for (let k = 0; k < 6 && running; k++) {
-      const candidateFirst = k % 2 === 0;
-      const decks: [Deck, Deck] = candidateFirst ? [candidate, target] : [target, candidate];
-      // 搜索用快速推演（稳定优先）；完整权重只在「对局详情」里走 createAi
-      const labSettings = loadAiSettings("lab");
-      const result = await Promise.race([
-        ai.playFastGame(data, decks, (rng() * 1e9) >>> 0, {
-          blunderRate: labSettings.blunderRate,
-        }),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 20_000)),
-      ]);
-      if (!result) {
-        log("单局超时，跳过");
-        continue;
-      }
-      games += 1;
-      ai.recordGame(learning, decks, result.winner);
-      gamesSinceSave += 1;
-      if (result.winner === (candidateFirst ? 0 : 1)) {
-        wins += 1;
-      }
-    }
-    const rate = wins / 6;
-    iterations += 1;
-    // 合法性：组牌器那套规则（3 角色 / 30 张 / 每种≤2 / 秘传≤1）+ 引擎级校验（天赋角色、元素共鸣匹配）
-    const engineErrors = ai.validateDeck(candidate, deckData).errors;
-    const legalityErrors = validateDeckRules(
-      { characters: candidate.characters, cards: candidate.cards },
-      { extraErrors: engineErrors },
-    );
-    if (legalityErrors.length > 0) {
-      log(`${style} 跳过不合法牌组：${legalityErrors[0]}`);
-      continue;
-    }
-    const code = DEFAULT_ASSETS_MANAGER.encode(candidate);
-    if (list.filter((item) => item.charKey === charKey).length < 2) {
-      const entry = {
-        rate,
-        code,
-        games,
-        chars: candidate.characters,
-        cards: candidate.cards,
-        charKey,
-        elements: elementsOf(candidate),
-        damage: damageOf(candidate),
-        style,
-      };
-      list.push(entry);
-      list.sort((a, b) => b.rate - a.rate);
-      list.length = Math.min(list.length, 12);
-      // 统一结果池：不再按「快攻/中速/控制」分组，所有候选按击败率进同一个列表
-      const unified = (lists.all ??= []);
-      if (!unified.some((item) => resultKey(item) === positionKey)) {
-        unified.push(entry);
-        unified.sort((a, b) => b.rate - a.rate);
-        unified.length = Math.min(unified.length, 36);
-      }
-      render();
-      log(`新结果：${(rate * 100).toFixed(1)}%（${games} 局）`);
-    }
-    if (!localBest || rate > localBest.rate) {
-      localBest = { deck: candidate, rate };
-    } else if (iterations % 5 === 0) {
-      log(`${style === "any" ? "不限风格" : STYLES[style]} 进行中：${(localBest.rate * 100).toFixed(1)}%（${games} 局）`);
-    }
-    if (gamesSinceSave >= 20) {
-      saveLabLearning();
-      cardWeightMap = cardWeights(learning);
-      charWeightMap = characterWeights(learning);
-    }
-    await new Promise((r) => setTimeout(r, 0));
-  }
-  saveLabLearning();
-  log(`${style === "any" ? "不限风格" : STYLES[style as Style]} 结束（${games} 局）`);
-  updateExpStat();
-}
 
 resultsEl.addEventListener("click", async (event) => {
   const target = event.target as HTMLElement;
@@ -639,17 +439,9 @@ if (importExpBtn) {
         return;
       }
       try {
-        const parsed = JSON.parse(await file.text());
-        const incoming = parsed?.learning ?? parsed;
-        if (incoming?.kind !== "gi-tcg-ai-learning") {
-          logOp("不是对局日志文件");
-          return;
-        }
-        learning = mergeLearningDedup(learning, incoming);
-        cardWeightMap = cardWeights(learning);
-        charWeightMap = characterWeights(learning);
-        saveLabLearning();
-        logOp(`已合并经验：${learning.games} 局（去重后）`);
+        const result = importExperience(await file.text());
+        updateExpStat();
+        logOp(`合并后本地 ${result.games} 局`);
       } catch (error) {
         logOp(`导入失败：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -660,10 +452,9 @@ if (importExpBtn) {
 
 const exportExpBtn = document.getElementById("exportExp") as HTMLButtonElement;
 exportExpBtn.addEventListener("click", () => {
-  saveLabLearning();
-  const name = `ai-experience-lab-7.3.0-${new Date().toISOString().slice(0, 10)}.json`;
-  saveTextFile(name, JSON.stringify({ exportedAt: new Date().toISOString(), learning }, null, 1), "AI经验库");
-  logOp(`对局日志已导出：${name}（${learning.games} 局）`);
+  const name = `ai-experience-lab-${new Date().toISOString().slice(0, 10)}.json`;
+  try { saveTextFile(name, exportExperience(), "AI经验库"); }
+  catch { logOp("导出失败，请检查本地记录"); }
 });
 
 const shareOnlyBtn = document.getElementById("shareOnly") as HTMLButtonElement;
@@ -689,16 +480,11 @@ let searchWorkers: Worker[] = [];
 let finishSearchRun: (() => void) | null = null;
 
 /** 用多个 worker 并行搜索，把手机多核跑满；主线程只负责汇总与渲染 */
-async function runWorkerSearch(target: Deck, styles: string[], deadline: number) {
-  const cores = Math.max(2, (navigator.hardwareConcurrency ?? 4) - 1);
-  // 线程数固定为「核心数 - 1」，风格轮流分配
-  const plan: string[] = [];
-  for (let i = 0; i < cores; i++) {
-    plan.push(styles[i % styles.length]);
-  }
-  const blunderRate = loadAiSettings("lab").blunderRate;
+async function runWorkerSearch(target: Deck, deadline: number) {
+  const plan=Array.from({length:concurrency('lab')},(_,i)=>i);
   log(`启动 ${plan.length} 个搜索线程（检测到 ${navigator.hardwareConcurrency ?? 4} 核）`);
 
+  let unwatch:()=>void=()=>{};
   await new Promise<void>((resolve) => {
     finishSearchRun = resolve;
     let finished = 0;
@@ -708,7 +494,7 @@ async function runWorkerSearch(target: Deck, styles: string[], deadline: number)
         resolve();
       }
     };
-    searchWorkers = plan.map((style, index) => {
+    searchWorkers = plan.map((index) => {
       const worker = new Worker(new URL("./lab-search.worker.ts", import.meta.url), {
         type: "module",
       });
@@ -720,13 +506,18 @@ async function runWorkerSearch(target: Deck, styles: string[], deadline: number)
           rate?: number;
           games?: number;
           charKey?: string;
-          style?: string;
         };
         if (msg.type === "candidate" && msg.chars && msg.cards) {
           // 站位必须与实际推演一致；偏移量、行动牌排列只影响分享文本。
           const positionKey = deckKey(msg.chars, msg.cards);
           const unified = (lists.all ??= []);
-          if (!positionKey || unified.some((item) => resultKey(item) === positionKey)) {
+          if (!positionKey || !msg.games || !Number.isFinite(msg.rate)) { return; }
+          const previous = unified.find(item => resultKey(item) === positionKey);
+          if (previous) {
+            previous.rate = (previous.rate * previous.games + msg.rate! * msg.games) / (previous.games + msg.games);
+            previous.games += msg.games;
+            unified.sort((a,b) => b.rate-a.rate);
+            render();
             return;
           }
           const deck = { characters: msg.chars, cards: msg.cards };
@@ -740,32 +531,30 @@ async function runWorkerSearch(target: Deck, styles: string[], deadline: number)
             charKey: msg.charKey ?? "",
             elements: elementsOf(deck),
             damage: damageOf(deck),
-            style: msg.style ?? style,
           });
           unified.sort((a, b) => b.rate - a.rate);
           unified.length = Math.min(unified.length, 36);
           render();
-          log(`${STYLES[style as Style] ?? style} 新结果：${((msg.rate ?? 0) * 100).toFixed(1)}%（${msg.games} 局）`);
+          log(`候选：${((msg.rate ?? 0) * 100).toFixed(1)}%（${msg.games} 局）`);
           return;
         }
         if (msg.type === "done") {
           finishOne();
         }
       };
-      worker.onerror = () => finishOne();
+      worker.onerror = () => {log('对战线程异常，该线程已停止');worker.terminate();finishOne();};
       worker.postMessage({
         type: "start",
         target: { characters: target.characters, cards: target.cards },
-        style,
         deadline,
         seed: Math.floor(Math.random() * 1e9) + index * 7919,
-        blunderRate,
         games: readGamesSetting(),
       });
       return worker;
     });
+    unwatch=watchBatch(searchWorkers,loadAiSettings('lab').pause);
   });
-
+  unwatch();
   searchWorkers.forEach((worker) => worker.terminate());
   searchWorkers = [];
 }
@@ -801,7 +590,6 @@ startButton.addEventListener("click", async () => {
   for (const key of Object.keys(lists)) {
     lists[key] = [];
   }
-  styleOrder.length = 0;
   render();
   running = true;
   startButton.textContent = "搜索中…（点此停止）";
@@ -811,50 +599,15 @@ startButton.addEventListener("click", async () => {
   }
   const deadline = duration > 0 ? Date.now() + duration * 1000 : Number.POSITIVE_INFINITY;
   lastTarget = target;
-  // 旧的「快攻/中速/控制」只是内部生成候选的三种启发式，结果统一成一个池子展示
-  const styles = ["aggro", "midrange", "control"];
-  styleOrder.length = 0;
   render();
   log(`目标牌组：${target.characters.length} 角色 / ${target.cards.length} 张牌`);
-  await runWorkerSearch(target, styles, deadline);
+  await runWorkerSearch(target, deadline);
   running = false;
   stoppingSearch = false;
   startButton.disabled = false;
-  startButton.textContent = "开始超深搜索";
+  startButton.textContent = "查找候选牌组";
   log("全部结束");
 
-  // 深度搜索的结果写回牌组库：记下「最能克制这套牌」的牌组，克制率更高才覆盖
-  const best = Object.values(lists)
-    .flat()
-    .filter((item) => item.games >= Math.min(6, readGamesSetting()))
-    .sort((a, b) => b.rate - a.rate)[0];
-  const targetKey = deckKey(target.characters, target.cards);
-  if (best && targetKey) {
-    try {
-      const KEY = "gi-tcg-counter-overrides-v1";
-      const store = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-      // 保留按码存储的旧格式；同站位有多个历史键时只更新最优项，不合并局数。
-      const storedCode = Object.keys(store)
-        .filter((key) => codeKey(key) === targetKey)
-        .sort((a, b) => (store[b]?.rate ?? 0) - (store[a]?.rate ?? 0))[0] ?? code;
-      const prev = store[storedCode];
-      if (!prev || best.rate > (prev.rate ?? 0)) {
-        store[storedCode] = {
-          counterCode: best.code,
-          rate: best.rate,
-          games: best.games,
-          chars: best.chars,
-          updatedAt: Date.now(),
-        };
-        localStorage.setItem(KEY, JSON.stringify(store));
-        log(`已写回牌组库：最克这套的是 ${(best.rate * 100).toFixed(1)}% 的牌组`);
-      } else {
-        log(`牌组库里已有更高的克制率 ${(prev.rate * 100).toFixed(1)}%，保留原记录`);
-      }
-    } catch {
-      log("写回牌组库失败（存储不可用）");
-    }
-  }
 });
 
 // ---------- 牌组分享图 ----------
@@ -1118,8 +871,7 @@ async function buildDeckGames(code: string, opponent: Deck | null): Promise<Deta
   const target = opponent ?? deck;
   const { Game, serializeGameStateLog, CURRENT_VERSION } = await import("@gi-tcg/core");
   const { default: getData } = await import("@gi-tcg/data");
-  const { createAi } = await import("@gi-tcg/ai");
-  const labAi = loadAiSettings("lab");
+  const {playChecked}=await import('@gi-tcg/ai');
   const data = getData(CURRENT_VERSION as never);
   const games: DetailGame[] = [];
   for (let i = 0; i < 3; i++) {
@@ -1132,37 +884,14 @@ async function buildDeckGames(code: string, opponent: Deck | null): Promise<Deta
         versionBehavior: CURRENT_VERSION as never,
         randomSeed: (Math.random() * 1e9) >>> 0,
       }),
-      { silent: true },
+      { silent: false },
     );
     const stateLogs: { state: unknown; canResume: boolean }[] = [];
     game.onPause = async (state, _mutations, canResume) => {
       stateLogs.push({ state, canResume });
     };
-    let s = ((Math.random() * 1e9) >>> 0) || 1;
-    const rng = () => {
-      s = (s * 1664525 + 1013904223) >>> 0;
-      return s / 4294967296;
-    };
-    const seed = (Math.random() * 1e9) >>> 0;
-    game.players[0].io = createAi({
-      who: 0,
-      seed,
-      delayMs: 0,
-      blunderRate: labAi.blunderRate,
-      weights: labAi.weights as never,
-      style: labAi.style === "random" ? undefined : labAi.style,
-      data,
-    });
-    game.players[1].io = createAi({
-      who: 1,
-      seed: seed + 7,
-      delayMs: 0,
-      blunderRate: labAi.blunderRate,
-      weights: labAi.weights as never,
-      style: labAi.style === "random" ? undefined : labAi.style,
-      data,
-    });
-    const winner = await game.start();
+    for(const seat of [0,1] as const){game.players[seat].io=officialAi(seat,data,game.state.config.randomSeed+seat,CURRENT_VERSION);}
+    const winner = await playChecked(game);
     stateLogs.push({ state: game.state, canResume: false });
     games.push({
       index: i + 1,
@@ -1351,7 +1080,7 @@ let currentTab = "search";
 function saveLabState() {
   try {
     sessionStorage.setItem(
-      "gi-tcg-lab-state-v1",
+      "gi-tcg-lab-state-v2",
       JSON.stringify({
         tab: currentTab,
         results: lists.all ?? [],
@@ -1387,7 +1116,7 @@ document.getElementById("tabs")!.addEventListener("click", (event) => {
 // 返回记忆：从牌组详情按返回重新加载本页时，恢复上次的页与搜索结果
 function restoreLabState() {
   try {
-    const raw = sessionStorage.getItem("gi-tcg-lab-state-v1");
+    const raw = sessionStorage.getItem("gi-tcg-lab-state-v2");
     const saved = raw ? JSON.parse(raw) : null;
     if (saved && typeof saved === "object") {
       if (Array.isArray(saved.results) && saved.results.length > 0) {
@@ -1415,12 +1144,6 @@ function restoreLabState() {
   }
 }
 
-// 目标风格挪到结果页：搜索页只显示当前设置
-function updateStyleHint() {
-  styleHint.textContent = "全流派（自动）";
-}
-styleSelect.addEventListener("change", updateStyleHint);
-updateStyleHint();
 
 document.getElementById("openExp")?.addEventListener("click", () => {
   showTab("exp");
@@ -1430,7 +1153,6 @@ document.getElementById("openExp")?.addEventListener("click", () => {
 // ===== 结果页筛选：牌组库同款（tab + 胶囊 + 头像） =====
 type ResultFilterState = {
   keyword: string;
-  style: Set<string>;
   element: Set<string>;
   damage: Set<string>;
   chars: Set<string>;
@@ -1438,7 +1160,6 @@ type ResultFilterState = {
 
 const resultFilter: ResultFilterState = {
   keyword: "",
-  style: new Set(),
   element: new Set(),
   damage: new Set(),
   chars: new Set(),
@@ -1466,14 +1187,10 @@ const resultFilterCount = document.getElementById("resultFilterCount") as HTMLEl
 
 /** 收集当前结果里出现过的可选项 */
 const collectResultOptions = () => {
-  const style = new Set<string>();
   const element = new Set<string>();
   const damage = new Set<string>();
   const chars = new Set<string>();
   for (const el of filteredResults.querySelectorAll<HTMLElement>(".card")) {
-    if (el.dataset.style) {
-      style.add(el.dataset.style);
-    }
     for (const item of (el.dataset.elements ?? "").split(" ")) {
       if (item) {
         element.add(item);
@@ -1488,7 +1205,7 @@ const collectResultOptions = () => {
       }
     }
   }
-  return { style, element, damage, chars };
+  return { element, damage, chars };
 };
 
 const renderResultSheet = () => {
@@ -1545,14 +1262,12 @@ const renderResultSheet = () => {
 function activeResultChips() {
   const chips: { group: keyof ResultFilterState; value: string; label: string }[] = [];
   const labelOf = (group: keyof ResultFilterState, value: string) =>
-    group === "style"
-      ? (STYLES[value as Style] ?? value)
-      : group === "element"
+    group === "element"
         ? (ELEMENTS[value] ?? value)
         : group === "damage"
           ? (DAMAGE_LABELS[value] ?? value)
           : (LAB_META.characters[Number(value)]?.n ?? value);
-  for (const group of ["style", "element", "damage", "chars"] as const) {
+  for (const group of ["element", "damage", "chars"] as const) {
     for (const value of resultFilter[group]) {
       chips.push({ group, value, label: labelOf(group, value) });
     }
@@ -1592,7 +1307,6 @@ resultSheet.addEventListener("click", (event) => {
   }
 });
 document.getElementById("resetResultFilter")!.addEventListener("click", () => {
-  resultFilter.style.clear();
   resultFilter.element.clear();
   resultFilter.damage.clear();
   resultFilter.chars.clear();
@@ -1603,7 +1317,6 @@ document.getElementById("resetResultFilter")!.addEventListener("click", () => {
 resultChipsEl.addEventListener("click", (event) => {
   const el = event.target as HTMLElement;
   if (el.dataset.rclear) {
-    resultFilter.style.clear();
     resultFilter.element.clear();
     resultFilter.damage.clear();
     resultFilter.chars.clear();
@@ -1627,14 +1340,14 @@ resultSearchInput.addEventListener("input", () => {
 });
 
 function applyFilter() {
-  const visibleByStyle = new Map<string, number>();
+  const visibleByGroup = new Map<string, number>();
   const positionKey = resultFilter.keyword ? codeKey(resultFilter.keyword) : null;
   const keyword = resultFilter.keyword.toLowerCase();
   for (const card of filteredResults.querySelectorAll<HTMLElement>(".card")) {
     const el = card;
     const elements = (el.dataset.elements ?? "").split(" ");
     const chars = (el.dataset.chars ?? "").split(" ");
-    const style = el.dataset.style ?? "";
+    const style = el.dataset.group ?? "";
     const keywordHit = positionKey
       ? el.dataset.positionKey === positionKey
       : !keyword ||
@@ -1642,18 +1355,17 @@ function applyFilter() {
         chars.some((id) => (LAB_META.characters[Number(id)]?.n ?? "").toLowerCase().includes(keyword));
     const visible =
       keywordHit &&
-      (resultFilter.style.size === 0 || resultFilter.style.has(style)) &&
       (resultFilter.element.size === 0 || elements.some((item) => resultFilter.element.has(item))) &&
       (resultFilter.damage.size === 0 || resultFilter.damage.has(el.dataset.damage ?? "")) &&
       (resultFilter.chars.size === 0 || chars.some((item) => resultFilter.chars.has(item)));
     el.style.display = visible ? "block" : "none";
     if (visible) {
-      visibleByStyle.set(style, (visibleByStyle.get(style) ?? 0) + 1);
+      visibleByGroup.set(style, (visibleByGroup.get(style) ?? 0) + 1);
     }
   }
   for (const header of filteredResults.querySelectorAll<HTMLElement>(".group-header")) {
     const style = header.dataset.group ?? "";
-    header.style.display = (visibleByStyle.get(style) ?? 0) > 0 ? "block" : "none";
+    header.style.display = (visibleByGroup.get(style) ?? 0) > 0 ? "block" : "none";
   }
   if (resultChipsEl) {
     syncResultChips();
@@ -1699,9 +1411,11 @@ function playCachedReplay(name: string) {
     return;
   }
   try {
-    sessionStorage.setItem("gi-tcg-replay-bundle", text);
+    // The original bundle already exists in the native cache. Only hand
+    // off its name: a complete game can exceed WebView's session quota.
+    sessionStorage.setItem("gi-tcg-replay-bundle", JSON.stringify({kind:"cached-replay", name}));
   } catch {
-    toast("日志太大，放不进回放缓存");
+    toast("无法传递回放文件名，请导出日志后在模拟器中导入");
     return;
   }
   logOp(`正在把 ${name} 交给模拟器回放…`);

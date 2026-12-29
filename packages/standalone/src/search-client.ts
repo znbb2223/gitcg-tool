@@ -13,13 +13,13 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import type { ActionRequest, DiceType } from "@gi-tcg/core";
+import type { ActionRequest, PbDiceType } from "@gi-tcg/core";
 import { createMemory, type DecisionMemoryData, type MemoryEntry } from "@gi-tcg/ai";
 import { loadMemory, saveMemory } from "./learning-storage";
 
 export interface SearchOutcome {
   chosenActionIndex: number;
-  usedDice: DiceType[];
+  usedDice: PbDiceType[];
   rollouts: number;
   elapsedMs: number;
   cached: boolean;
@@ -31,6 +31,7 @@ export interface SearchInput {
   budgetMs: number;
   /** serializeGameStateLog 的 JSON 字符串 */
   stateLog: string;
+  memoryEnabled?: boolean;
   request: ActionRequest;
   heuristicScores?: Record<number, number>;
   /** 明牌模式：AI 直接读取隐藏信息 */
@@ -105,9 +106,9 @@ export class SearchClient {
         type: "search",
         id,
         ...input,
-        memory: this.memorySent ? undefined : this.memory,
+        memory: this.memorySent || !input.memoryEnabled || input.perfectInformation ? undefined : this.memory,
       });
-      this.memorySent = true;
+      if (input.memoryEnabled && !input.perfectInformation) { this.memorySent = true; }
       // 兜底：worker 卡死时回退到启发式
       setTimeout(() => {
         if (this.pending.delete(id)) {
@@ -137,7 +138,7 @@ export class SearchClient {
   }
 
   terminate() {
-    saveMemory(this.memory);
+    if (this.memoryDirty) { saveMemory(this.memory); }
     this.worker.terminate();
     this.pending.clear();
   }

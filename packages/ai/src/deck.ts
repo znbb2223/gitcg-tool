@@ -121,10 +121,7 @@ function pickCharacters(
   );
 }
 
-/** 牌组指纹，与 learner.deckKey 保持一致 */
-function deckKeyOf(deck: { characters: number[]; cards: number[] }) {
-  return `${deck.characters.join(",")}|${[...deck.cards].sort((a, b) => a - b).join(",")}`;
-}
+import { deckKey as deckKeyOf } from "./learner";
 
 /**
  * 在现有牌组上换掉 1~3 张牌（保持 30 张与合法性）。
@@ -369,21 +366,4 @@ export function validateDeck(deck: Deck, deckData: DeckData): DeckValidation {
     // 秘传/祝福牌：整副可以带多张，只是对局里只能打出 1 张，不属于组牌非法
   }
   return { valid: errors.length === 0, errors };
-}
-
-/**
- * 按牌组标签推断打法风格（社区牌组的 tags / strategy 已经存进库里）。
- * 快攻抢血、控制苟活、其余按中速处理。
- */
-export function styleOfDeck(deck: Deck): "aggro" | "midrange" | "control" {
-  const key = deckKeyOf(deck);
-  const entry = DECK_LIBRARY.find((item) => deckKeyOf(item) === key);
-  const text = [entry?.subject ?? "", ...(entry?.tags ?? []), entry?.strategy ?? ""].join(" ");
-  if (/(快攻|速攻|otk|爆发|抢血|两回合)/i.test(text)) {
-    return "aggro";
-  }
-  if (/(控制|回血|防守|苟|中慢速|运营)/i.test(text)) {
-    return "control";
-  }
-  return "midrange";
 }

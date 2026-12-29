@@ -20,16 +20,16 @@
 | `gitcg.shareQuality` | 牌组图画质（`compact` / `lossless`） |
 | `gi-tcg-user-decks-v1` | 组牌器 / 实验室自建牌组 |
 | `gi-tcg-deckbuilder-legal-check-v1` | 组牌器合法性检查开关 |
-| `gi-tcg-ai-learning-v1` | AI 经验（胜率 / 偏好 / 局数） |
-| `gi-tcg-ai-memory-v1` | AI 决策记忆 |
-| `gi-tcg-ai-game-log-v1` | 对局日志 |
-| `gi-tcg-ai-settings-v2:sim/lab/train` | 三处 AI 设置 |
+| `gi-tcg-ai-matches-v2` | 逐局结果、双方构筑、种子与版本（不是逐帧回放） |
+| `gi-tcg-ai-learning-v1` | 旧版经验，单独兼容 |
+| `gi-tcg-ai-game-log-v2` | 兼容记录，不代替缓存回放 |
+| `gi-tcg-ai2-v1:sim/lab/train` | 三处 AI 设置 |
 | `gi-tcg-lab-state-v1` | 实验室参数与结果 |
-| `gitcg.ai.flags` | AI 组件开关 |
+| `gitcg.ai.flags.v2` | 旧开关备份，不控制正式对战策略 |
 
-完整清单与逐项说明见 [docs/SETTINGS.zh.md](docs/SETTINGS.zh.md) 与 [docs/DATA.zh.md](docs/DATA.zh.md)。
+其他键名与逐项说明见 [docs/SETTINGS.zh.md](docs/SETTINGS.zh.md) 与 [docs/DATA.zh.md](docs/DATA.zh.md)。
 
-清除应用数据或卸载前分别导出两类备份。应用内清理日志只针对缓存目录；下载目录中的导出物仍需自行管理。
+清除应用数据或卸载前分别导出两类备份，重要回放另行导出；不要公开私人日志。应用内清理日志只针对缓存目录；下载目录中的导出物仍需自行管理。
 
 ## 资源加载
 

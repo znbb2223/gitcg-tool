@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import {playbackMs} from '../playback';
 import {
   Aura,
   DiceType,
@@ -60,6 +61,7 @@ import {
   getShowingCardPos,
   getTuningAreaPos,
   MINIMUM_WIDTH,
+  anchoredBoard,
   PERSPECTIVE,
   shouldFocusHandWhenDragging,
   unitInPx,
@@ -983,19 +985,19 @@ function rerenderChildren(opt: {
   if (data.roundAndPhase.value !== null) {
     const duration = typeof data.roundAndPhase.value === "number" ? (data.roundAndPhase.showRound ? 900 : 0) + 820 : 500;
     animationPromises.push(
-      new Promise((resolve) => setTimeout(resolve, duration)),
+      new Promise((resolve) => setTimeout(resolve, playbackMs(duration))),
     );
   }
   if (data.playingCard || data.notificationBox) {
-    animationPromises.push(new Promise((resolve) => setTimeout(resolve, 700)));
+    animationPromises.push(new Promise((resolve) => setTimeout(resolve, playbackMs(700))));
   }
   if (data.enteringEntities.length > 0 || data.triggeringEntities.length > 0) {
     animationPromises.push(
-      new Promise((resolve) => setTimeout(resolve, entityAnimationDuration)),
+      new Promise((resolve) => setTimeout(resolve, playbackMs(entityAnimationDuration))),
     );
   }
   if (data.disposingEntities.length > 0) {
-    animationPromises.push(new Promise((resolve) => setTimeout(resolve, 200)));
+    animationPromises.push(new Promise((resolve) => setTimeout(resolve, playbackMs(200))));
   }
 
   Promise.all(animationPromises).then(() => {
@@ -1247,7 +1249,7 @@ export function Chessboard(props: ChessboardProps) {
   createEffect(
     () => ({
       who: props.who,
-      size: boardSize(),
+      size: anchoredBoard() ? [boardSize()[0],boardSize()[1],{...boardSize()[2],preRoll:props.data.state.phase<=PbPhaseType.ROLL}] as Size : boardSize(),
       openingSlots: props.viewType === "switchHandsEnd" ? openingSlots : [],
       myHandState: getHandState(
         getFocusingHands(),

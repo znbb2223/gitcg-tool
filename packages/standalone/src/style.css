@@ -1480,3 +1480,11 @@ body.game-active[data-game-layout="anchor"] .standalone-board-shell .gi-stage > 
   transform: none !important;
   flex: none;
 }
+
+.ai-controls small{display:block;color:#a99570;line-height:1.6;margin:4px 0 10px}
+.ai-controls label{display:flex;align-items:center;justify-content:space-between;margin:8px 0}
+.ai-controls select,.ai-controls input{max-width:58%;min-height:34px}
+.ai-more,.duel-controls button{border:1px solid #c7a565;border-radius:9px;padding:7px 12px;background:#303a4e;color:#fff0cc}
+.duel-controls{position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:9999;max-width:85vw;background:#172337e8;color:#fff1cd;border:1px solid #d3b67d;border-radius:10px;font-size:13px;padding:5px 10px;max-height:65vh;overflow:auto}
+.duel-controls summary{cursor:pointer;text-align:center;min-width:120px}
+.duel-controls button{margin:6px 3px 2px}

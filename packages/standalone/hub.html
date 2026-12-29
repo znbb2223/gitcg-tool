@@ -426,7 +426,7 @@
             <div class="setting-text">
               <div class="setting-title">AI 数据备份</div>
               <div class="setting-note">
-                备份训练与对局经验、决策记忆、对局日志和 AI 设置。<br />
+                备份本地战绩和设置。重要回放请在实验室单独导出。<br />
                 已有经验时，版本不同会取消整次导入。<br />
                 导出位置：<b>下载/七圣召唤工具/AI数据备份/</b>
               </div>
@@ -507,7 +507,7 @@
       <div class="emblem"></div>
       <h1>七圣召唤工具</h1>
       <div class="divider"><span>◆</span></div>
-      <div class="version">数据版本 7.3.0 · 构建 <b id="buildNo">0.11.180</b></div>
+      <div class="version">数据版本 7.3.0 · 构建 <b id="buildNo">0.11.183</b></div>
     </header>
 
     <div class="entries">
@@ -535,14 +535,14 @@
       <button class="entry lab" id="openLab" data-no="肆">
         <span class="corner-tl"></span><span class="corner-br"></span><span class="entry-die"><img class="hex" src="/assets-local/ui/mys/wind.png" alt="" /><img class="num" src="/assets-local/ui/mys/num/4.png" alt="" /></span><div class="entry-title">卡组实验室</div>
         <div class="entry-desc">
-          超深搜索克制牌组、风格/元素筛选、生成牌组图、导出对局日志与回放。
+          查找候选牌组、按元素筛选、生成牌组图、导出日志与回放。
         </div>
       </button>
 
       <button class="entry deck-library" id="openDeckLibrary" data-no="伍">
         <span class="corner-tl"></span><span class="corner-br"></span><span class="entry-die"><img class="hex" src="/assets-local/ui/mys/grass.png" alt="" /><img class="num" src="/assets-local/ui/mys/num/5.png" alt="" /></span><div class="entry-title">牌组库</div>
         <div class="entry-desc">
-          按流派、标签、来源筛选牌组，看胜率与克制关系、五段打法说明，一键复制分享码。
+          按角色、卡牌和来源筛选牌组，查看本地记录，复制分享码。
         </div>
       </button>
       <button class="entry about" id="openAbout" data-no="陆">
@@ -560,6 +560,8 @@
     </div>
 
     <script type="module">
+      import { LEDGER, readMatches, summarize, union, commitBackup } from "./src/match-ledger.ts";
+      import { normalize as normalizeAI } from './src/ai-settings-store.ts';
       // 设置面板：目前只有「牌组图渲染画质」，存在 localStorage，两个页面各自读取
       {
         // 对局布局三种模式：contain（固定 20:9 不拉伸）/ cover（20:9 等比铺满裁切）/ fill（自适应拉伸）
@@ -688,7 +690,7 @@
               const decoded = deck?.code ? decodeComplete(deck.code) : null;
               const chars = deck?.chars ?? deck?.characters ?? decoded?.characters;
               const cards = deck?.cards ?? decoded?.cards;
-              const fp = deckKey(chars, cards, "composition");
+              const fp = deckKey(chars, cards);
               if (!fp || (deck.code && (!decoded || deckKey(chars, cards) !== deckKey(decoded.characters, decoded.cards)))) {
                 invalid += 1;
                 continue;
@@ -739,22 +741,19 @@
 
       const EXP_KEY = "gi-tcg-ai-learning-v1";
       try {
-        const raw = localStorage.getItem(EXP_KEY);
-        if (raw) {
-          const learning = JSON.parse(raw);
-          document.getElementById("expGames").textContent =
-            `${learning.games ?? 0} 局 · 版本 ${learning.gameVersion ?? "未知"}`;
-        } else {
-          document.getElementById("expGames").textContent = "内置 70,102 局社区战绩种子（开局即有基础判断）";
-        }
+        const stats = summarize(readMatches());
+        const history = localStorage.getItem(EXP_KEY) ? " · 旧记录另存" : "";
+        document.getElementById("expGames").textContent = `${stats.gameVersion} 本地 ${stats.games} 局（不含明牌）${history}`;
       } catch {
         document.getElementById("expGames").textContent = "读取失败";
       }
 
       // ===== AI 数据导出 / 导入（对局日志 + 决策记忆 + 对局日志） =====
       {
-        const MEM_KEY = "gi-tcg-ai-memory-v1";
-        const LOG_KEY = "gi-tcg-ai-game-log-v1";
+        const MEM_KEY = "gi-tcg-ai-memory-v2";
+        const LOG_KEY = "gi-tcg-ai-game-log-v2";
+        const legacyKeys = ["gi-tcg-ai-memory-v1", "gi-tcg-ai-game-log-v1",
+          ...["sim","lab","train"].map(scope => `gi-tcg-ai-settings-v2:${scope}`)];
         const note = document.getElementById("backupNote");
         const readJson = (key, fallback) => {
           try {
@@ -786,28 +785,35 @@
         };
 
         document.getElementById("exportAi")?.addEventListener("click", () => {
+          let matches;
+          try { matches = readMatches(); } catch {
+            note.textContent = "对局记录读取失败，未导出";
+            return;
+          }
           const bundle = {
             kind: "gi-tcg-ai-experience-bundle",
-            version: 2,
+            version: 3,
+            matches,
             exportedAt: new Date().toISOString(),
             learning: readJson(EXP_KEY, null),
             memory: readJson(MEM_KEY, null),
             games: readJson(LOG_KEY, []),
+            flags: readJson("gitcg.ai.flags.v2", null),
+            legacy: Object.fromEntries(legacyKeys.map(key => [key,localStorage.getItem(key)])),
             // 三处 AI 设置各自独立保存，一起打包
+            duelSettings: Object.fromEntries(['sim','lab','train'].map(scope=>[scope,readJson(`gi-tcg-ai2-v1:${scope}`,null)])),
             aiSettings: {
-              sim: readJson("gi-tcg-ai-settings-v2:sim", null),
-              lab: readJson("gi-tcg-ai-settings-v2:lab", null),
-              train: readJson("gi-tcg-ai-settings-v2:train", null),
+              sim: readJson("gi-tcg-ai-settings-v3:sim", null),
+              lab: readJson("gi-tcg-ai-settings-v3:lab", null),
+              train: readJson("gi-tcg-ai-settings-v3:train", null),
             },
           };
           const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
           const ok = save(`gitcg-ai-backup-${stamp}.json`, JSON.stringify(bundle, null, 1));
-          const games = bundle.learning?.games ?? 0;
-          const settingCount = Object.values(bundle.aiSettings).filter(Boolean).length;
+          const games = matches.length;
+          const settingCount = Object.values(bundle.duelSettings).filter(Boolean).length;
           note.textContent = ok
-            ? games > 0
-              ? `已导出：${games} 局记忆 + ${(bundle.games ?? []).length} 条对局日志 + ${settingCount} 份 AI 设置`
-              : "已导出（当前还没有本地记忆，首局之后会累积；内置 70,102 局种子随应用走，不用备份）"
+            ? `已导出：${games} 局新记录 · ${settingCount} 份 AI 设置${bundle.learning ? " · 含旧版统计" : ""}`
             : "导出失败，请检查存储权限";
         });
 
@@ -820,8 +826,16 @@
           }
           try {
             const parsed = JSON.parse(await file.text());
-            if (parsed?.kind !== "gi-tcg-ai-experience-bundle") {
+            if (parsed?.kind !== "gi-tcg-ai-experience-bundle" || ![1,2,3].includes(parsed.version)) {
               throw new Error("not bundle");
+            }
+            const pending = new Map();
+            let added = 0;
+            if (parsed.version === 3) {
+              const before = readMatches();
+              const merged = union(before,parsed.matches);
+              added = merged.length - before.length;
+              if (added) { pending.set(LEDGER, JSON.stringify(merged)); }
             }
             // 学习数据：只合并同一数据版本，避免跨版本混算胜负与平局。
             const current = JSON.parse(localStorage.getItem(EXP_KEY) ?? "null");
@@ -850,19 +864,42 @@
                 return;
               }
               merged.updatedAt = Date.now();
-              localStorage.setItem(EXP_KEY, JSON.stringify(merged));
+              pending.set(EXP_KEY, JSON.stringify(merged));
+            }
+            const legacy = parsed.version === 3 ? parsed.legacy : Object.fromEntries([
+              [legacyKeys[0], JSON.stringify(parsed.memory)], [legacyKeys[1], JSON.stringify(parsed.games)],
+              ...["sim","lab","train"].map(scope => [`gi-tcg-ai-settings-v2:${scope}`,JSON.stringify(parsed.aiSettings?.[scope])]),
+            ]);
+            let skipped = 0;
+            for (const key of legacyKeys) {
+              const raw = legacy?.[key];
+              if (typeof raw !== "string" || raw === "null") { continue; }
+              const existing = localStorage.getItem(key);
+              if (existing === null) { pending.set(key,raw); }
+              else if (existing !== raw) { skipped++; }
+            }
+            if (parsed.version === 3 && typeof parsed.flags?.search?.enabled === "boolean" && Number.isFinite(parsed.flags.search.budgetMs)) {
+              pending.set("gitcg.ai.flags.v2", JSON.stringify(parsed.flags));
             }
             // AI 参数：按作用域分别恢复（模拟器 / 实验室 / 训练互不影响）
-            if (parsed.aiSettings && typeof parsed.aiSettings === "object") {
+            if (parsed.version === 3 && parsed.aiSettings && typeof parsed.aiSettings === "object") {
               for (const scope of ["sim", "lab", "train"]) {
                 const value = parsed.aiSettings[scope];
                 if (value && typeof value === "object") {
-                  localStorage.setItem(`gi-tcg-ai-settings-v2:${scope}`, JSON.stringify(value));
+                  pending.set(`gi-tcg-ai-settings-v3:${scope}`, JSON.stringify(value));
+                }
+              }
+            }
+            if(parsed.version===3){
+              for(const scope of ['sim','lab','train']){
+                const value=parsed.duelSettings?.[scope];
+                if(value && typeof value==='object' && !Array.isArray(value)){
+                  pending.set(`gi-tcg-ai2-v1:${scope}`,JSON.stringify(normalizeAI(value,scope)));
                 }
               }
             }
             // 决策记忆：访问次数取大
-            if (parsed.memory?.entries) {
+            if (parsed.version === 3 && parsed.memory?.entries) {
               const target = readJson(MEM_KEY, { kind: "gi-tcg-ai-memory", version: 1, entries: {} });
               for (const [key, entry] of Object.entries(parsed.memory.entries)) {
                 const mine = target.entries[key];
@@ -870,10 +907,10 @@
                   target.entries[key] = entry;
                 }
               }
-              localStorage.setItem(MEM_KEY, JSON.stringify(target));
+              pending.set(MEM_KEY, JSON.stringify(target));
             }
             // 对局日志：追加去重
-            if (Array.isArray(parsed.games)) {
+            if (parsed.version === 3 && Array.isArray(parsed.games)) {
               const mine = readJson(LOG_KEY, []);
               const seen = new Set(mine.map((row) => JSON.stringify(row)));
               for (const row of parsed.games) {
@@ -883,12 +920,13 @@
                   mine.push(row);
                 }
               }
-              localStorage.setItem(LOG_KEY, JSON.stringify(mine.slice(-2000)));
+              pending.set(LOG_KEY, JSON.stringify(mine.slice(-2000)));
             }
-            note.textContent = `导入完成：${parsed.learning?.games ?? 0} 局记忆已合并`;
+            commitBackup(pending);
+            note.textContent = `导入完成：新增 ${added} 局，旧版数据单独保留${skipped ? `，跳过 ${skipped} 项旧数据冲突` : ""}`;
             setTimeout(() => location.reload(), 900);
           } catch {
-            note.textContent = "导入失败：不是有效的 AI 备份文件";
+            note.textContent = "导入失败，请检查备份格式、对局冲突和存储空间";
           } finally {
             fileInput.value = "";
           }

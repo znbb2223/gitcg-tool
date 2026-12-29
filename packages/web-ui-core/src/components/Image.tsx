@@ -62,9 +62,11 @@ export function Image(props: ImageProps) {
     };
   });
 
+  const faceId=createMemo(()=>props.imageId);
+  const faceType=createMemo(()=>props.type);
   return (
     <AssetFallback
-      on={[props.imageId, props.type, assetsManager()]}
+      on={[faceId(), faceType(), assetsManager()]}
       fallback={
         <ImageFallback
           type={props.fallback}

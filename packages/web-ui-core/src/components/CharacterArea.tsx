@@ -104,7 +104,8 @@ export interface CharacterAreaProps extends CharacterInfo {
   onClick?: (e: MouseEvent, currentTarget: HTMLElement) => void;
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+import {playbackMs} from '../playback';
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, playbackMs(ms)));
 
 interface AnimationInfo {
   sourceX: number;
@@ -367,8 +368,8 @@ export function CharacterArea(props: CharacterAreaProps) {
           targetY: transform.y,
         }),
         {
-          delay: DAMAGE_TARGET_ANIMATION_DELAY,
-          duration: DAMAGE_TARGET_ANIMATION_DURATION,
+          delay: playbackMs(DAMAGE_TARGET_ANIMATION_DELAY),
+          duration: playbackMs(DAMAGE_TARGET_ANIMATION_DURATION),
         },
       );
       animations.push(animation.finished.then(() => animation.cancel()));
@@ -383,7 +384,7 @@ export function CharacterArea(props: CharacterAreaProps) {
         }),
         {
           delay: 0,
-          duration: DAMAGE_SOURCE_ANIMATION_DURATION,
+          duration: playbackMs(DAMAGE_SOURCE_ANIMATION_DURATION),
         },
       );
       animations.push(animation.finished.then(() => animation.cancel()));
@@ -391,7 +392,7 @@ export function CharacterArea(props: CharacterAreaProps) {
     const dmgRender = renderDamages(damageDelay, damages);
     animations.push(dmgRender);
 
-    Promise.all(animations).then(() => {
+    Promise.allSettled(animations).then(() => {
       onAnimationFinish?.();
     });
   });

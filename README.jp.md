@@ -1,4 +1,4 @@
-> オフライン版：**0.11.180（301）・ルール 7.3.0**。[ダウンロード](https://github.com/znbb2223/gitcg-tool/releases/tag/v0.11.180) ・ [開発引継ぎ](docs/HANDOFF-180.zh.md)。以下は上流プロジェクトの説明です。
+> オフライン版：**0.11.183（304）・ルール 7.3.0**。[ダウンロード](https://github.com/znbb2223/gitcg-tool/releases/tag/v0.11.183) ・ [開発引継ぎ](docs/HANDOFF-183.zh.md)。以下は上流プロジェクトの説明です。
 
 # 七聖召喚シミュレーター
 
@@ -36,6 +36,5 @@ https://standalone.piovium.org でお試しください。
 プロジェクトにご興味がある方、または詳しい情報を知りたい方は、[Discord サーバー](https://discord.gg/vGjh6XAKqk)にご参加ください。(主に英語と中国語で運営しています)
 
 すべての内容は中国語版をご参照ください。
-
 
 

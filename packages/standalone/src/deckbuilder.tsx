@@ -144,8 +144,7 @@ async function generateByAi(legalCheck: boolean): Promise<{ deck: DeckValue; sou
   }
   const isLegalDeck = (deck: LibraryDeck) =>
     legalCheck
-      ? (deck.games ?? 0) >= 8 &&
-        deck.chars?.length === 3 &&
+      ? deck.chars?.length === 3 &&
         deck.cards?.length === 30 &&
         validateDeckRules({ characters: deck.chars, cards: deck.cards }, { isLegend: isLegendCard })
           .length === 0 &&
@@ -156,12 +155,7 @@ async function generateByAi(legalCheck: boolean): Promise<{ deck: DeckValue; sou
   if (decks.length === 0) {
     return null;
   }
-  const weights = decks.map((deck) =>
-    Math.max(0.01, (deck.winRate ?? 0.5) ** 3 * Math.log10((deck.games ?? 0) + 10)),
-  );
-  const total = weights.reduce((a, b) => a + b, 0);
-  let roll = Math.random() * total;
-  const picked = decks.find((_, i) => (roll -= weights[i]) <= 0) ?? decks[0];
+  const picked = decks[Math.floor(Math.random() * decks.length)];
   return {
     deck: { characters: [...picked.chars], cards: [...picked.cards] },
     source: "library",
@@ -316,7 +310,7 @@ function DeckBuilderPage() {
       setNote("牌组库读取失败，已停止写入以保护原牌组");
       return;
     }
-    const fp = deckKey(current.characters, current.cards, "composition");
+    const fp = deckKey(current.characters, current.cards);
     if (fp && stored.some((item) => storedKey(item) === fp)) {
       setNote("这套牌已经在牌组库里了");
       return;
@@ -332,26 +326,14 @@ function DeckBuilderPage() {
       elements: [],
       nations: [],
       weapons: [],
-      tier: "?",
-      style: "midrange",
       source: "manual",
       popularity: 1,
-      winRate: 0.5,
-      rawWinRate: 0.5,
       games: 0,
       author: null,
       note: "在组牌器里手动添加",
       createdAt: Math.floor(Date.now() / 1000),
       authorTags: [],
       role: "自建",
-      guide: {
-        open: "按费用曲线留低费与过牌。",
-        mid: "中期围绕核心角色铺开，注意骰子规划。",
-        watch: "还没有对局数据，先去牌组详情里训练几场。",
-        weak: "未知。",
-        verdict: "手动添加的牌组，战绩会随训练累积。",
-      },
-      guideSource: "manual",
       counters: [],
       counteredBy: [],
     } as never);

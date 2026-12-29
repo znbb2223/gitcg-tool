@@ -36,7 +36,7 @@ export interface AiFlags {
   dmc: { enabled: boolean; model: string | null };
 }
 
-export const AI_FLAGS_KEY = "gitcg.ai.flags";
+export const AI_FLAGS_KEY = "gitcg.ai.flags.v2";
 
 export const DEFAULT_AI_FLAGS: AiFlags = {
   preset: "balanced",
@@ -93,9 +93,9 @@ export const AI_PRESETS: Record<
 };
 
 export const AI_PRESET_LABELS: Record<AiPreset, string> = {
-  saver: "省电（纯启发式）",
+  saver: "省电",
   balanced: "均衡（搜索 2.5 秒）",
-  strong: "最强（搜索 8 秒）",
+  strong: "长时（8 秒）",
   custom: "自定义",
 };
 
@@ -162,7 +162,7 @@ export function loadAiFlags(): AiFlags {
   try {
     const raw = localStorage.getItem(AI_FLAGS_KEY);
     if (!raw) {
-      return migrateLegacyFlags();
+      return structuredClone(DEFAULT_AI_FLAGS);
     }
     const parsed = JSON.parse(raw) as Partial<AiFlags>;
     return normalizeAiFlags({
@@ -190,44 +190,4 @@ export function saveAiFlags(flags: AiFlags): void {
   } catch {
     // localStorage 不可用时静默降级为默认值
   }
-}
-
-/**
- * 兼容旧版两个零散 key（gitcg.ai.valueMode / gitcg.ai.nn），
- * 用户第一次打开新设置页时自动迁移。
- */
-function migrateLegacyFlags(): AiFlags {
-  const legacyMode = localStorage.getItem("gitcg.ai.valueMode");
-  const legacyNn = localStorage.getItem("gitcg.ai.nn");
-  if (legacyMode === null && legacyNn === null) {
-    return { ...DEFAULT_AI_FLAGS };
-  }
-  const migrated: AiFlags = {
-    ...DEFAULT_AI_FLAGS,
-    valueNet: {
-      enabled: legacyNn === "1",
-      model: legacyNn === "1" ? "v0" : null,
-    },
-  };
-  saveAiFlags(migrated);
-  localStorage.removeItem("gitcg.ai.valueMode");
-  localStorage.removeItem("gitcg.ai.nn");
-  return normalizeAiFlags(migrated);
-}
-
-/** 给调试日志用的一行摘要 */
-export function describeAiFlags(flags: AiFlags): string {
-  const parts = [
-    flags.search.enabled ? `搜索${flags.search.budgetMs}ms` : "无搜索",
-    flags.memory.enabled ? "记忆" : "-",
-    flags.priors.enabled ? "先验" : "-",
-    flags.valueNet.enabled ? `价值网络(${flags.valueNet.model})` : "-",
-    flags.valueTable.enabled ? "查表" : "-",
-    flags.policyNet.enabled ? `策略网络(${flags.policyNet.model})` : "-",
-    flags.twinNet.enabled ? "双头" : "-",
-    flags.bayes.enabled ? "贝叶斯" : "-",
-    flags.llm.enabled ? "LLM" : "-",
-    flags.dmc.enabled ? `DMC(${flags.dmc.model})` : "-",
-  ];
-  return parts.join(" / ");
 }

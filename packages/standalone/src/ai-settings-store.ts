@@ -1,88 +1,44 @@
-/**
- * AI 参数的统一存储：模拟器、卡组实验室、牌组库训练各用一份，互不干扰。
- * 兼容旧版两个 key（实验室 gi-tcg-lab-ai-settings-v1 / 模拟器 gi-tcg-ai-settings-v1）。
- */
-export type AiScope = "sim" | "lab" | "train";
-
+export const scopes = {sim:'对战模拟器',lab:'实验室',train:'牌组测试'};
+export type AiScope = keyof typeof scopes;
+export const levels = {serious:'认真',normal:'标准',casual:'休闲'};
+export const movers = {random:'随机',first:'甲方 / AI 先手',second:'乙方 / 玩家先手'};
+export const sources = {code:'指定牌组码',library:'本地牌组库',saved:'我的牌组',build:'现场自组'};
+export const draws = {random:'完全随机',fresh:'优先未遇',variety:'不同阵容优先'};
+export const disclosure = {full:'完整展示',team:'仅展示角色',end:'结束后揭晓'};
+export const intervals = {0:'紧凑',300:'适中',800:'清晰'};
+export const speeds = {0:'即时',200:'快速',500:'自然',1000:'舒缓'};
 export interface AiSettings {
-  delayMs: number;
-  blunderRate: number;
-  style: "aggro" | "midrange" | "control" | "random";
-  weights: {
-    damage: number;
-    kills: number;
-    debuffs: number;
-    created: number;
-    healed: number;
-    cardValue: number;
-  };
+  level:keyof typeof levels; first:keyof typeof movers; source:keyof typeof sources;
+  draw:keyof typeof draws; reveal:keyof typeof disclosure; avoid:boolean;
+  delayMs:number; gap:number; pause:boolean; threads:number;
 }
-
-export type AiWeightKey = keyof AiSettings["weights"];
-
-export const AI_WEIGHT_FIELDS: { key: AiWeightKey; label: string; max: number }[] = [
-  { key: "damage", label: "伤害权重", max: 5 },
-  { key: "kills", label: "击杀权重", max: 30 },
-  { key: "debuffs", label: "负面状态权重", max: 5 },
-  { key: "created", label: "生成实体权重", max: 5 },
-  { key: "healed", label: "治疗权重", max: 5 },
-  { key: "cardValue", label: "出牌基础分", max: 5 },
-];
-
-export const DEFAULT_AI_SETTINGS: AiSettings = {
-  delayMs: 300,
-  blunderRate: 0.05,
-  style: "midrange",
-  weights: {
-    damage: 1.1,
-    kills: 12,
-    debuffs: 0.8,
-    created: 0.45,
-    healed: 0.5,
-    cardValue: 0.7,
-  },
-};
-
-export const AI_SCOPE_LABELS: Record<AiScope, string> = {
-  sim: "模拟器 · AI 设置",
-  lab: "卡组实验室 · AI 设置",
-  train: "牌组库训练 · AI 设置",
-};
-
-const storageKey = (scope: AiScope) => `gi-tcg-ai-settings-v2:${scope}`;
-
-const LEGACY_KEYS: Partial<Record<AiScope, string>> = {
-  sim: "gi-tcg-ai-settings-v1",
-  lab: "gi-tcg-lab-ai-settings-v1",
-};
-
-export function loadAiSettings(scope: AiScope): AiSettings {
-  try {
-    const raw =
-      localStorage.getItem(storageKey(scope)) ??
-      (LEGACY_KEYS[scope] ? localStorage.getItem(LEGACY_KEYS[scope]!) : null);
-    if (!raw) {
-      return structuredClone(DEFAULT_AI_SETTINGS);
-    }
-    const parsed = JSON.parse(raw) as Partial<AiSettings>;
-    return {
-      ...structuredClone(DEFAULT_AI_SETTINGS),
-      ...parsed,
-      weights: { ...DEFAULT_AI_SETTINGS.weights, ...(parsed.weights ?? {}) },
-    };
-  } catch {
-    return structuredClone(DEFAULT_AI_SETTINGS);
-  }
+export const defaults:AiSettings={level:'serious',first:'random',source:'code',draw:'random',reveal:'full',avoid:true,delayMs:500,gap:300,pause:true,threads:0};
+const key=(scope:AiScope)=>`gi-tcg-ai2-v1:${scope}`;
+function choice<T extends object>(values:T,value:unknown,fallback:keyof T){
+  return typeof value==='string' && Object.prototype.hasOwnProperty.call(values,value)?value as keyof T:fallback;
 }
-
-export function saveAiSettings(scope: AiScope, settings: AiSettings) {
-  try {
-    localStorage.setItem(storageKey(scope), JSON.stringify(settings));
-  } catch {
-    // 存储满了就静默失败，AI 参数退回默认
-  }
+function bounded(value:unknown,max:number,fallback:number){
+  return typeof value==='number' && Number.isFinite(value)?Math.min(max,Math.max(0,Math.round(value))):fallback;
 }
-
-export function resetAiSettings(scope: AiScope) {
-  saveAiSettings(scope, structuredClone(DEFAULT_AI_SETTINGS));
+export function normalize(raw:unknown,scope:AiScope):AiSettings {
+  const s=(raw && typeof raw==='object'?raw:{}) as Partial<AiSettings>;
+  const pause=typeof s.pause==='boolean'?s.pause:true;
+  if(scope!=='sim'){return {...defaults,delayMs:0,gap:0,pause,threads:bounded(s.threads,8,0)};}
+  return {...defaults,level:choice(levels,s.level,'serious'),first:choice(movers,s.first,'random'),
+    source:choice(sources,s.source,'code'),draw:choice(draws,s.draw,'random'),reveal:choice(disclosure,s.reveal,'full'),
+    avoid:typeof s.avoid==='boolean'?s.avoid:true,delayMs:bounded(s.delayMs,3000,500),
+    gap:typeof s.gap==='number' && [0,300,800].includes(s.gap)?s.gap:300,pause};
+}
+export function loadAiSettings(scope:AiScope){
+  try{return normalize(JSON.parse(localStorage.getItem(key(scope))??'null'),scope);}
+  catch{return normalize(null,scope);}
+}
+export function saveAiSettings(scope:AiScope,value:AiSettings){
+  try{localStorage.setItem(key(scope),JSON.stringify(normalize(value,scope)));return true;}
+  catch{return false;}
+}
+export function concurrency(scope:'train'|'lab'){
+  const cores=Math.max(1,(navigator.hardwareConcurrency||2)-1);
+  const memory=(navigator as Navigator & {deviceMemory?:number}).deviceMemory??4;
+  return Math.min(cores,memory<=2?1:8,loadAiSettings(scope).threads||2);
 }

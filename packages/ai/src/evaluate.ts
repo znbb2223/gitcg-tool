@@ -22,12 +22,21 @@
  */
 
 import { CARD_PRIORS, CHARACTER_PRIORS } from "./data/experience-priors";
+import { checkDice, chooseDiceValue } from "@gi-tcg/utils";
+import type { GameData } from "@gi-tcg/core/data";
+import { prioritizeSurvival } from "./survival";
+import type { EndPlan } from './end-phase';
 import {
+  DiceType,
+  PbReactionType,
   PbDamageType,
+  PbEntityType,
   PbDiceRequirementType,
   PbModifyDirection,
   type Action,
-  type DiceRequirement,
+  CHARACTER_TAG_DISABLE_SKILL,
+  ActionValidity,
+  type PbDiceRequirement,
   type PbGameState,
 } from "@gi-tcg/typings";
 
@@ -38,6 +47,14 @@ export interface ShieldHit {
 }
 
 export interface PreviewSummary {
+  /** Public preview after immunity/revival, not simply a damage packet reaching zero. */
+  finishes: boolean;
+  loses: boolean;
+  activeHealth: number;
+  activeKnockout: boolean;
+  selfDamage: number;
+  selfKills: number;
+  activeDamage: number;
   /** 对敌方角色造成的伤害总和（已扣过护盾/减伤，引擎预览给的就是结算后的值） */
   damage: number;
   /** 预览中直接击杀的敌方角色数 */
@@ -66,6 +83,7 @@ const TEMPORARY_SHIELD_VARS = ["duration", "usage"];
 
 /** 只用到"按 id 查实体定义"的能力，避免把整个 GameData 拖进评分器 */
 export interface ShieldDataSource {
+  characters?: GameData["characters"];
   entities: {
     get(definitionId: number): { varConfigs?: Record<string, unknown> } | undefined;
   };
@@ -142,10 +160,10 @@ export function characterPrior(characterId: number): number | null {
 }
 
 /** 费用折算成"骰子当量"，能量和秘传额外加权 */
-export function costWeight(cost: readonly DiceRequirement[]): number {
+export function costWeight(cost: readonly PbDiceRequirement[]): number {
   return cost.reduce((sum, req) => {
     const weight =
-      req.type === PbDiceRequirementType.ENERGY
+      req.type === PbDiceRequirementType.ENERGY || req.type === PbDiceRequirementType.SPECIAL_ENERGY
         ? 1.5
         : req.type === PbDiceRequirementType.LEGEND
           ? 2.5
@@ -165,8 +183,11 @@ export function summarizePreview(
     state.player[enemyWho]?.character.map((c) => c.id) ?? [],
   );
   const shieldOwners = collectShieldOwners(state);
+  const hp = new Map(state.player.flatMap(p => p.character.map(c => [c.id, c.health] as const)));
+  const defeated = new Set<number>();
+  const active = state.player[who].activeCharacterId;
 
-  return action.preview.reduce<PreviewSummary>(
+  const result = action.preview.reduce<PreviewSummary>(
     (summary, preview) => {
       const mutation = preview.mutation;
       if (!mutation) {
@@ -176,21 +197,28 @@ export function summarizePreview(
         case "damage": {
           const { targetId, value, causeDefeated, reactionType, healKind, damageType } =
             mutation.value;
-          if (healKind !== 0) {
+          const before = hp.get(targetId);
+          if (before === undefined) { return summary; }
+          if (healKind !== 0 || damageType === PbDamageType.HEAL) {
+            hp.set(targetId,before + value);
+            if (value > 0) { defeated.delete(targetId); }
             return enemyCharacterIds.has(targetId)
               ? summary
               : { ...summary, healed: summary.healed + value };
           }
+          const actual = Math.min(before,value);
+          hp.set(targetId,before - actual);
+          if (causeDefeated) { defeated.add(targetId); }
           if (!enemyCharacterIds.has(targetId)) {
-            return summary;
+            return {...summary,selfDamage:summary.selfDamage+actual};
           }
           return {
             ...summary,
-            damage: summary.damage + value,
+            damage: summary.damage + actual,
+            activeDamage: summary.activeDamage + (state.player[enemyWho].activeCharacterId === targetId ? actual : 0),
             reactions: summary.reactions + (reactionType !== 0 ? 1 : 0),
-            kills: summary.kills + (causeDefeated ? 1 : 0),
             piercing:
-              summary.piercing + (damageType === PbDamageType.PIERCING ? value : 0),
+              summary.piercing + (damageType === PbDamageType.PIERCING ? actual : 0),
           };
         }
         case "applyAura": {
@@ -211,7 +239,8 @@ export function summarizePreview(
           return ownerWho === who
             ? {
                 ...summary,
-                created: summary.created + 1,
+                // 饱腹限制下一次进食，不是新增的战力。
+                created: summary.created + (entity?.definitionId === 303300 ? 0 : 1),
                 shieldGain: summary.shieldGain + gainedShield,
               }
             : summary;
@@ -230,6 +259,13 @@ export function summarizePreview(
         case "modifyEntityVar": {
           const { entityId, entityDefinitionId, variableName, direction, oldValue, variableValue } =
             mutation.value;
+          if (hp.has(entityId)) {
+            if (variableName === 'health') { hp.set(entityId,variableValue); }
+            if (variableName === 'alive') {
+              if (variableValue) { defeated.delete(entityId); }
+              else { defeated.add(entityId); }
+            }
+          }
           // 敌方护盾被吃掉多少层：拆盾本身是有效进展，不该当成"白打"
           if (
             variableName !== SHIELD_VAR_NAME ||
@@ -251,6 +287,13 @@ export function summarizePreview(
       }
     },
     {
+      finishes:false,
+      loses:false,
+      activeHealth:0,
+      activeKnockout:false,
+      selfDamage: 0,
+      selfKills: 0,
+      activeDamage: 0,
       damage: 0,
       kills: 0,
       reactions: 0,
@@ -262,9 +305,20 @@ export function summarizePreview(
       piercing: 0,
     },
   );
+  const living = (seat:number) => state.player[seat].character.filter(c => !c.defeated && c.health>0);
+  const mine = living(who), theirs = living(enemyWho);
+  const down = (id:number) => defeated.has(id) && hp.get(id)===0;
+  result.kills = theirs.filter(c=>down(c.id)).length;
+  result.selfKills = mine.filter(c=>down(c.id)).length;
+  result.activeHealth = active===undefined ? 0 : hp.get(active) ?? 0;
+  const enemyActive=state.player[enemyWho].activeCharacterId;
+  result.activeKnockout = enemyActive!==undefined && down(enemyActive);
+  const wiped = (seat:number) => state.player[seat].character.every(c => hp.get(c.id)===0);
+  result.finishes = result.kills>0 && wiped(enemyWho) && !wiped(who);
+  result.loses = result.selfKills>0 && wiped(who) && !wiped(enemyWho);
+  return result;
 }
 
-export type AiStyle = "aggro" | "midrange" | "control";
 
 export interface AiWeights {
   damage: number;
@@ -309,10 +363,10 @@ export const DEFAULT_AI_WEIGHTS: AiWeights = {
 };
 
 export interface ScoreContext {
+  endPlan?: EndPlan;
   who: 0 | 1;
   state: PbGameState;
-  /** 牌组风格：影响进攻/防守权重 */
-  style?: AiStyle;
+  actions?: readonly Action[];
   /** 噪声幅度；平手时用来制造一点随机性 */
   noise?: number;
   rng?: () => number;
@@ -334,6 +388,47 @@ export interface ScoredAction {
   reason: string;
 }
 
+// Preserve the last live copy. A winning conversion is still allowed even
+// when its only payment is a talent, a legend or a generated combo card.
+function tuningLoss(ctx: ScoreContext, removed: number) {
+  const me = ctx.state.player[ctx.who];
+  const card = me.handCard.find(c => c.id === removed);
+  if (!card || me.handCard.some(c => c.id !== removed && c.definitionId === card.definitionId)) { return 0; }
+  const id = card.definitionId;
+  if (card.definitionCost.some(r => r.type === DiceType.Legend) || ctx.authorCards?.has(id)) { return 1.8; }
+  if (id === 111161 || id === 111163) {
+    return me.character.some(c => !c.defeated && c.definitionId === 1116) ? 1.3 : 0;
+  }
+  if (me.character.some(c => !c.defeated && Math.floor(id / 10) === 20000 + c.definitionId)) {
+    return 1.1;
+  }
+  if (id === 333003 && me.character.some(c => !c.defeated && c.health <= 3)) { return 1; }
+  if (id === 332005 && me.character.some(c => c.defeated)) { return 0.9; }
+  return 0;
+}
+
+// A support slot is not free when it displaces a live source of cards or
+// stored resources. Give immediate/triggered effects a chance independently.
+function supportAdjustment(ctx: ScoreContext, id: number, targets: readonly number[]) {
+  const me = ctx.state.player[ctx.who];
+  const nextRound = [321003, 321011, 321035, 322008, 322014].includes(id);
+  // Standard rules end on the step to round 15: round 14 is the last action phase.
+  if (nextRound && ctx.state.roundNumber >= 14) { return -6; }
+  const last = me.character.filter(c => !c.defeated);
+  if (nextRound && last.length === 1 && last[0].health <= 3 && !ctx.state.player[1-ctx.who].declaredEnd) { return -2; }
+  const replaced = me.support.find(e => targets.includes(e.id));
+  if (!replaced) {
+    if (id === 322002 && (last.length < 2 || me.support.some(e => e.definitionId === id))) { return -3; }
+    return id === 321003 && me.handCard.length <= 4 ? 0.55 : 0;
+  }
+  if (replaced.definitionId === id) { return -3; }
+  const equipmentInHand = me.handCard.some(c => c.definitionId >= 310000 && c.definitionId < 320000);
+  if (replaced.definitionId === 321013 && !equipmentInHand) { return -0.1; }
+  const invested = replaced.variableName === 'count' && (replaced.variableValue ?? 0) > 0;
+  const draws = replaced.definitionId === 321001 || (replaced.definitionId === 321016 && me.handCard.length <= 3);
+  return invested || draws ? -2.5 : -1.15;
+}
+
 /**
  * 给一个候选动作打分。分数越高越想执行。
  * 权重是拍脑袋定的，但每一项都有明确理由，方便后续调参。
@@ -341,11 +436,11 @@ export interface ScoredAction {
 export function scoreAction(
   action: Action,
   ctx: ScoreContext,
+  summary = summarizePreview(action,ctx.who,ctx.state),
 ): { score: number; reason: string } {
   const { who, state } = ctx;
   const me = state.player[who];
   const enemy = state.player[1 - who];
-  const summary = summarizePreview(action, who, state);
   const cost = costWeight(action.requiredCost);
   const myActive = me?.character.find((c) => c.id === me.activeCharacterId);
   const notes: string[] = [];
@@ -386,17 +481,12 @@ export function scoreAction(
     ((me?.summon?.length ?? 0) + (me?.support?.length ?? 0));
   const boardPressure =
     1 + Math.max(-0.2, Math.min(0.45, boardGap * weights.boardPressure));
-  // 按牌组风格调权重：快攻抢血、控制苟活、中速均衡
-  const style = ctx.style ?? "midrange";
-  const styleDamage = style === "aggro" ? 1.15 : style === "control" ? 0.9 : 1;
-  const styleHeal = style === "aggro" ? 0.7 : style === "control" ? 1.4 : 1;
-  const styleDebuff = style === "control" ? 1.25 : 1;
   // 攻略里的"斩杀线"：把对面出战角色压到 3 血以内，下一动就很危险
   const enemyActive = enemy?.character.find(
     (character) => character.id === enemy.activeCharacterId,
   );
   const pressureBonus =
-    enemyActive && summary.damage > 0 && enemyActive.health - summary.damage <= 3
+    enemyActive && summary.activeDamage > 0 && enemyActive.health - summary.activeDamage <= 3
       ? 0.8
       : 0;
   /** 对面有盾时，穿透伤害是唯一能稳定推进的伤害来源 */
@@ -433,33 +523,24 @@ export function scoreAction(
     }
     switch (act.$case) {
       case "useSkill": {
-        const needsEnergy = costWeight(action.requiredCost) > 0 && action.requiredCost.some(
-          (req) => req.type === PbDiceRequirementType.ENERGY && req.count > 0,
-        );
-        if (needsEnergy) {
-          // 充能来之不易：不能击杀就先攒着（攻略里常说的"大招留给关键目标"）
-          notes.push("大招");
-          return summary.kills > 0
-            ? 6 + summary.damage * 1.2 - cost * 0.05
-            : -0.6 + summary.damage * 0.2 - cost * 0.05;
-        }
         const damageScore =
-          summary.damage * weights.damage * raceFactor * caution * styleDamage * diceEcon +
+          summary.damage * weights.damage * raceFactor * caution * diceEcon +
           summary.kills * weights.kills +
-          summary.reactions * 1.6 +
+          action.preview.reduce((sum,{mutation:m}) => {
+            if (m?.$case !== "damage" || !m.value.reactionType || !enemy.character.some(c=>c.id===m.value.targetId)) { return sum; }
+            // Damage already includes melt/vaporize. Control needs a live target and a turn left.
+            if (m.value.reactionType === PbReactionType.FROZEN && !enemy.declaredEnd && !m.value.causeDefeated) { return sum+2; }
+            if (m.value.reactionType === PbReactionType.OVERLOADED && !enemy.declaredEnd && enemyActive?.energy) { return sum+1; }
+            return sum+0.4;
+          },0) +
           pressureBonus +
-          summary.debuffs * (weights.debuffs / 0.4) * 0.4 * styleDebuff +
+          summary.debuffs * (weights.debuffs / 0.4) * 0.4 +
           summary.created * (weights.created / 0.45) * 0.3 * boardPressure +
-          (myActive
-            ? Math.min(
-                summary.healed,
-                Math.max(myActive.maxHealth - myActive.health, 0),
-              ) * (weights.healed / 0.5) * 0.6 * styleHeal
-            : 0) -
+          summary.healed * weights.healed -
           cost * 0.12 +
           shieldScore +
           // 伤害全被护盾吃掉不等于白打：至少拆了盾，不能再按"空过"罚分
-          (summary.damage === 0 && cost > 0 && summary.shieldChip === 0 ? -0.8 : 0) +
+          (summary.damage === 0 && cost > 0 && shieldChip === 0 && !summary.healed && !summary.created ? -0.8 : 0) +
           // 伤害被护盾吃掉时，能挂状态/铺召唤物的技能仍然有价值
           (summary.damage === 0 &&
           (summary.debuffs > 0 || summary.created > 0)
@@ -478,16 +559,14 @@ export function scoreAction(
           return -8;
         }
         const value =
-          summary.damage * (weights.damage / 1.1) * raceFactor * caution * styleDamage +
+          summary.damage * (weights.damage / 1.1) * raceFactor * caution +
           summary.kills * weights.kills +
-          summary.debuffs * (weights.debuffs / 0.4) * 0.4 * styleDebuff +
+          summary.debuffs * (weights.debuffs / 0.4) * 0.4 +
           summary.created * (weights.created / 0.45) * 0.45 * boardPressure +
-          summary.healed * (weights.healed / 0.5) * 0.5 * styleHeal +
+          summary.healed * (weights.healed / 0.5) * 0.5 +
           shieldScore +
           // 经验库先验：历史胜率高的牌，同等条件下优先
-          (cardPrior(act.value.cardDefinitionId) !== null
-            ? (cardPrior(act.value.cardDefinitionId) - 0.5) * weights.cardPrior
-            : 0) +
+          ((cardPrior(act.value.cardDefinitionId) ?? 0.5) - 0.5) * weights.cardPrior +
           // 本地经验：打过的对局里胜率高的牌，轻微加权（幅度受 cardPriors 限制）
           (ctx.cardPriors?.get(act.value.cardDefinitionId) ?? 0) +
           // 作者攻略点名优先出的牌：轻微加权，不盖过斩杀/清场判断
@@ -498,6 +577,9 @@ export function scoreAction(
           speedBonus -
           cost * 0.1;
         notes.push(`出牌${act.value.cardDefinitionId}`, `费${cost}`);
+        if (me.handCard.some(c => c.id === act.value.cardId && c.type === PbEntityType.SUPPORT)) {
+          return value + supportAdjustment(ctx, act.value.cardDefinitionId, act.value.targetIds);
+        }
         return value;
       }
       case "switchActive": {
@@ -507,13 +589,17 @@ export function scoreAction(
         const activeHp = myActive?.health ?? 0;
         const targetHp = switchTo?.health ?? 0;
         const priorBonus =
-          (characterPrior(act.value.characterId) ?? 0.5) * weights.charPrior -
+          (characterPrior(act.value.characterDefinitionId) ?? 0.5) * weights.charPrior -
           0.5 * weights.charPrior;
         notes.push(`换人${activeHp}→${targetHp}`);
         // 攻略共识：主动切人要花 1 个骰子，收益不到 1 骰就别切；
         // 只有"保核心/躲斩杀"这种收益明确的操作才值得
-        if (activeHp <= 4 && targetHp > activeHp) {
-          return 1.4 - cost * 0.1 + priorBonus;
+        if (switchTo && (switchTo.tags & CHARACTER_TAG_DISABLE_SKILL)) { return -3; }
+        if (myActive && (myActive.tags & CHARACTER_TAG_DISABLE_SKILL) && me.dice.length >= cost + 3) {
+          return 2 + speedBonus;
+        }
+        if (activeHp <= 4 && targetHp > activeHp && !enemy.declaredEnd && enemy.dice.length >= 3) {
+          return 1.4 - cost * 0.1 + priorBonus + speedBonus;
         }
         if (targetHp <= 2) {
           return -2 - cost * 0.1;
@@ -525,17 +611,24 @@ export function scoreAction(
         return -0.9 - cost * 0.1 + priorBonus;
       }
       case "elementalTuning": {
-        // 调和：把一张手牌换成骰子。手牌多、或者骰子不够时才值得做
-        const handCount = me?.handCard.length ?? 0;
-        notes.push("调和");
-        return handCount >= 6 ? 0.1 : -0.5;
+        const {removedCardId,targetDice} = act.value;
+        const card = me.handCard.find(c => c.id === removedCardId);
+        const matching = me.dice.filter(d => d === targetDice || d === 8).length;
+        const unlock = ctx.actions?.some(a => {
+          if (a.action?.$case !== "useSkill" || a.validity !== ActionValidity.NO_DICE) { return false; }
+          const dice = a.requiredCost.filter(r => r.type <= PbDiceRequirementType.ALIGNED);
+          return dice.every(r => r.type === 0 || Number(r.type) === targetDice) &&
+            dice.reduce((sum,r) => sum+r.count,0) <= me.dice.length &&
+            dice.some(r => Number(r.type) === targetDice && r.count === matching + 1) &&
+            a.requiredCost.every(r => r.type <= 8 || r.count <= (myActive?.energy ?? 0));
+        });
+        const duplicate = me.handCard.some(c => c.id !== removedCardId && c.definitionId === card?.definitionId);
+        return (unlock ? 1.6 : -1.5) + (duplicate ? 0.9 : 0) - tuningLoss(ctx, removedCardId) - (ctx.cardPriors?.get(card?.definitionId ?? 0) ?? 0);
       }
       case "declareEnd": {
         const diceLeft = me?.dice.length ?? 0;
         notes.push("结束回合");
-        // 还有骰子却直接结束 = 这一回合白给，重罚
-        const wastePenalty = diceLeft >= 3 ? -6 : diceLeft > 0 ? -3 : 0;
-        return -100 + (diceLeft === 0 ? 5 : 0) + wastePenalty;
+        return (enemy.declaredEnd ? 0 : 0.35) - (diceLeft >= 3 ? 0.5 : 0);
       }
       default:
         return 0;
@@ -544,7 +637,70 @@ export function scoreAction(
 
   const jitter =
     ctx.noise && ctx.rng ? (ctx.rng() - 0.5) * ctx.noise : 0;
-  return { score: score + jitter, reason: notes.join(" ") };
+  const net = score + jitter - summary.selfDamage * weights.damage - summary.selfKills * weights.kills;
+  if (!Number.isFinite(net)) { throw new RangeError("Invalid action score"); }
+  return { score: net, reason: notes.join(" ") };
+}
+
+// A one-round buff needs a concrete follow-up. Use the actual payment,
+// not just the number of dice before playing the card.
+function checkFollowUps(actions: readonly Action[], rows: ScoredAction[],
+  previews: readonly PreviewSummary[], ctx: ScoreContext) {
+  const me = ctx.state.player[ctx.who];
+  const enemy = ctx.state.player[1 - ctx.who];
+  const active = me.character.find(c => c.id === me.activeCharacterId);
+  if (!active) { return; }
+  const empty = new Set<DiceType>();
+  const base = rows.map(r => r.score);
+  for (const [i, row] of rows.entries()) {
+    const card = actions[row.index];
+    const act = card.action;
+    if (act?.$case !== 'playCard' || act.value.willBeEffectless || !card.isFast) { continue; }
+    const id = act.value.cardDefinitionId;
+    const result = previews[i];
+    if (result.damage || result.healed || result.shieldGain || result.kills) { continue; }
+    const target = me.character.find(c => act.value.targetIds.includes(c.id));
+    if ((id === 333005 || id === 333006) && target && target.health >= target.maxHealth) {
+      row.score = -8;
+      row.reason += ' 满血纯治疗';
+      continue;
+    }
+    const wind = id === 330004;
+    const burst = id === 333002;
+    if (!wind && !burst && id !== 333001 && id !== 333010) { continue; }
+    const left = [...me.dice] as DiceType[];
+    for (const d of card.autoSelectedDice) {
+      const j = left.indexOf(d as DiceType);
+      if (j >= 0) { left.splice(j, 1); }
+    }
+    const skills = ctx.data?.characters?.get(active.definitionId)?.skills;
+    if (!wind && !skills) { continue; }
+    let follow = -1;
+    for (const [j, next] of rows.entries()) {
+      const skill = actions[next.index];
+      const use = skill.action;
+      const outcome = previews[j];
+      if (use?.$case !== 'useSkill' || outcome.loses || outcome.selfKills) { continue; }
+      if (wind) {
+        if (enemy.declaredEnd || !outcome.kills || outcome.finishes || skill.isFast ||
+            left.length - skill.autoSelectedDice.length < 3) { continue; }
+      } else {
+        if (target?.id !== active.id || !outcome.activeDamage || outcome.activeKnockout ||
+            !skills?.some(s => s.id === use.value.skillDefinitionId && s.triggerOn === 'initiative' &&
+              s.skillType === (burst ? 'burst' : 'normal'))) { continue; }
+        const cost = new Map(skill.requiredCost.map(r => [r.type as DiceType, r.count] as const));
+        if (!checkDice(cost, chooseDiceValue(cost, left, empty, empty, empty))) { continue; }
+      }
+      if (follow < 0 || base[j] > base[follow]) { follow = j; }
+    }
+    if (follow < 0) {
+      row.score = -8;
+      row.reason += ' 无可兑现的当回合后续';
+    } else {
+      row.score = Math.max(row.score, base[follow] + (burst ? 1.5 : 0.6));
+      row.reason += ' 可接对应技能';
+    }
+  }
 }
 
 /** 给所有合法动作打分（按传入顺序返回） */
@@ -553,10 +709,98 @@ export function scoreActions(
   validIndexes: readonly number[],
   ctx: ScoreContext,
 ): ScoredAction[] {
-  return validIndexes.map((index) => {
-    const { score, reason } = scoreAction(actions[index], ctx);
+  const immediate = validIndexes.map(index=>summarizePreview(actions[index],ctx.who,ctx.state));
+  const scored = validIndexes.map((index,i) => {
+    const { score, reason } = scoreAction(actions[index], {...ctx, actions},immediate[i]);
     return { index, score, reason };
   });
+  const ranked = () => {
+    checkFollowUps(actions, scored, immediate, ctx);
+    const rankedActions = prioritizeSurvival(actions,scored,immediate,ctx);
+    if (rankedActions.some(r=>!Number.isFinite(r.score))) { throw new RangeError('Invalid tactical score'); }
+    return rankedActions;
+  };
+  const me = ctx.state.player[ctx.who];
+  const active = me.character.find(c=>c.id===me.activeCharacterId);
+  if (!active || active.defeated || (active.tags & CHARACTER_TAG_DISABLE_SKILL)) { return ranked(); }
+  const blocked = actions.filter(a=>a.action?.$case === "useSkill" &&
+    (a.validity===ActionValidity.NO_DICE || a.validity===ActionValidity.NO_ENERGY));
+  if (!blocked.length || immediate.some(s=>s.kills && !s.selfKills)) { return ranked(); }
+  const empty = new Set<DiceType>();
+  const bestNow = Math.max(0,...scored.map(r=>r.score));
+  const bestDamage = Math.max(0,...immediate.map(s=>s.damage));
+  const previews=new Map<Action,PreviewSummary>();
+  // Count physical cards, not definitions or duplicate action rows. A long
+  // conversion is only a reachability estimate: return one choice and rescore
+  // after every real onDispose, payment and public state change.
+  const fodder=new Map<number,Set<number>>();
+  for (const [i,row] of scored.entries()) {
+    const option=actions[row.index],act=option.action;
+    if (act?.$case!=='elementalTuning' || !option.isFast || immediate[i].selfDamage || immediate[i].selfKills) { continue; }
+    const card=me.handCard.find(c=>c.id===act.value.removedCardId);
+    if (!card || card.definitionCost.some(r=>r.type===DiceType.Legend) || ctx.authorCards?.has(card.definitionId)) { continue; }
+    const target=act.value.targetDice;
+    const ids=fodder.get(target)??new Set<number>();
+    ids.add(card.id);
+    fodder.set(target,ids);
+  }
+  for (const [i,row] of scored.entries()) {
+    const option=actions[row.index];
+    const act=option.action;
+    if (!option.isFast || immediate[i].selfDamage || !act) { continue; }
+    if (act.$case!=='elementalTuning' && (act.$case!=='playCard' || act.value.willBeEffectless)) { continue; }
+    const left=me.dice.slice() as DiceType[];
+    for (const die of option.autoSelectedDice) {
+      const index=left.indexOf(die as DiceType);
+      if (index<0) { throw new Error("Missing payment die"); }
+      left.splice(index,1);
+    }
+    let energy=active.energy;
+    if (act.$case==='playCard') {
+      for (const {mutation:m} of option.preview) {
+        if (m?.$case==='switchActive' && m.value.who===ctx.who) { energy=-1;break; }
+        if (m?.$case==='modifyEntityVar' && m.value.entityId===active.id && m.value.variableName==='energy') {
+          energy=m.value.variableValue;
+        }
+      }
+      if (energy<=active.energy) { continue; }
+    } else { left.push(act.value.targetDice as DiceType); }
+    for (const skill of blocked) {
+      const need=skill.requiredCost.find(r=>r.type===DiceType.Energy || r.type===DiceType.SpecialEnergy)?.count ?? 0;
+      if (energy<need || (act.$case==='playCard' && active.energy>=need)) { continue; }
+      const cost=new Map(skill.requiredCost.map(r=>[r.type as DiceType,r.count] as const));
+      const pays=(dice:DiceType[])=>checkDice(cost,chooseDiceValue(cost,dice,empty,empty,empty));
+      const future=previews.get(skill)??summarizePreview(skill,ctx.who,ctx.state);
+      previews.set(skill,future);
+      let steps=1;
+      if (!pays(left)) {
+        if (act.$case!=='elementalTuning') { continue; }
+        const target=act.value.targetDice as DiceType;
+        const ids=fodder.get(target);
+        if (!ids?.has(act.value.removedCardId) || ids.size<2) { continue; }
+        const limit=Math.min(ids.size,future.finishes?4:2);
+        const trial=[...left];
+        let reachable=false;
+        while (steps<limit) {
+          const replace=trial.findIndex(d=>d!==DiceType.Omni && d!==target);
+          if (replace<0) { break; }
+          trial[replace]=target;
+          steps++;
+          if (pays(trial)) { reachable=true; break; }
+        }
+        if (!reachable) { continue; }
+      }
+      if (future.selfKills || (!need && !future.kills && (!future.reactions || future.damage<=bestDamage))) { continue; }
+      if (need && !future.kills && (bestDamage>=5 || (skill.preview.length && future.damage<=bestDamage && !future.healed && !future.created))) { continue; }
+      // Resource reachability is only a prior. The next RPC rechecks the actual effects.
+      const discard=act.$case==='elementalTuning' ? me.handCard.find(c=>c.id===act.value.removedCardId) : null;
+      const protectedCost = discard ? tuningLoss(ctx, discard.id) : 0;
+      const duplicate=discard && me.handCard.some(c=>c.id!==discard.id && c.definitionId===discard.definitionId);
+      const bonus=(future.kills?3:1.5)-(steps-1)*0.4+(duplicate?0.9:0)-protectedCost;
+      row.score=Math.max(row.score,bestNow+bonus);
+    }
+  }
+  return ranked();
 }
 
 /** 在所有合法动作里挑分数最高的一个 */
@@ -565,10 +809,7 @@ export function pickAction(
   validIndexes: readonly number[],
   ctx: ScoreContext,
 ): ScoredAction {
-  const scored = validIndexes.map((index) => {
-    const { score, reason } = scoreAction(actions[index], ctx);
-    return { index, score, reason };
-  });
+  const scored = scoreActions(actions,validIndexes,ctx);
   const best = scored.reduce<ScoredAction | null>(
     (acc, cur) => (acc === null || cur.score > acc.score ? cur : acc),
     null,

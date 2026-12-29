@@ -14,15 +14,17 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import {
-  ActionValidity,
+  CHARACTER_TAG_DISABLE_SKILL,
   DiceType,
   PbDiceRequirementType,
+  PbPhaseType,
   createRpcResponse,
   type Action,
   type ActionRequest,
   type ChooseActiveRequest,
   type Notification,
   type PbGameState,
+  type PbDiceType,
   type RerollDiceRequest,
   type RpcRequest,
   type RpcResponse,
@@ -32,10 +34,17 @@ import {
 } from "@gi-tcg/typings";
 import { CARD_PRIORS } from "./data/experience-priors";
 import { AUTHOR_HINTS } from "./data/author-hints";
+import { decisionActions, decisionView } from "./observation";
+import { fullData, planEndPhase, replacementAfterEnd, type EndForecast, type InitiativeRace } from './end-phase';
+import type { Version } from '@gi-tcg/core';
+import { planPayments } from "./payment";
+import { betterOpening } from './opportunity';
+import { planTempo } from './tempo';
+import { isPayable, readPosition, type DecisionPosition } from "./position";
+export { isPayable } from "./position";
 import {
   pickAction,
   scoreActions,
-  type AiStyle,
   type AiWeights,
   type ShieldDataSource,
 } from "./evaluate";
@@ -52,13 +61,14 @@ export interface AiOptions {
   difficulty?: AiDifficulty;
   /** 失误率：以该概率随机选一个合法动作（降低强度的主要手段之一） */
   blunderRate?: number;
-  /** 牌组风格（快攻/中速/控制）；传 "random" 每局随机抽一个 */
-  style?: AiStyle | "random";
   name?: string;
   /** 评分权重（来自 AI 设置页），缺省用默认值 */
   weights?: Partial<AiWeights>;
   /** 牌库数据：让评分能判断护盾会不会自己消失（不传时按"只能打破"处理） */
   data?: ShieldDataSource;
+  /** Disable nested end analysis inside search rollouts. */
+  endPhase?: boolean;
+  version?: Version;
   /** 牌组指纹（角色+卡牌排序后拼接）：有作者攻略提示时用来做留牌/出牌偏好 */
   deckKey?: string;
   /** 本地对局经验：单卡胜率先验（同时影响留牌与出牌） */
@@ -74,11 +84,14 @@ export interface AiOptions {
     context: {
       who: 0 | 1;
       state: PbGameState | null;
+      readonly position: DecisionPosition;
+      readonly endForecast?: EndForecast;
+      readonly initiative?: InitiativeRace;
       heuristicIndex: number;
       /** 每个合法动作的启发式分，搜索可以拿它当先验 */
       heuristicScores: { index: number; score: number }[];
     },
-  ) => Promise<{ chosenActionIndex: number; usedDice: DiceType[] } | null>;
+  ) => Promise<{ chosenActionIndex: number; usedDice: PbDiceType[] } | null>;
 }
 
 export interface AiPlayerIO {
@@ -112,11 +125,11 @@ export class AiPlayer implements AiPlayerIO {
   private readonly blunderRate: number;
   private readonly weights: Partial<AiWeights>;
   private readonly data?: ShieldDataSource;
+  private readonly endPhase: boolean;
+  private endEntry?:PbGameState;
+  private readonly version?: Version;
   private readonly deckKey?: string;
   private readonly cardPriors?: ReadonlyMap<number, number>;
-  readonly style: AiStyle;
-  /** 上一回合看到的技能费用，用来决定重投时留哪些骰子 */
-  private wantedDice = new Set<number>();
 
   constructor(options: AiOptions) {
     this.who = options.who;
@@ -127,21 +140,23 @@ export class AiPlayer implements AiPlayerIO {
     this.log = options.log ?? (() => {});
     this.selectAction = options.selectAction;
     this.blunderRate = Math.min(Math.max(options.blunderRate ?? 0, 0), 1);
-    this.weights = options.weights;
+    this.weights = options.weights ?? {};
     this.data = options.data;
+    this.endPhase = options.endPhase ?? true;
+    this.version = options.version;
     this.deckKey = options.deckKey;
     this.cardPriors = options.cardPriors;
-    this.style =
-      options.style === "random"
-        ? (["aggro", "midrange", "control"] as const)[
-            Math.floor(Math.random() * 3)
-          ]
-        : (options.style ?? "midrange");
   }
 
   notify = (notification: Notification) => {
     if (notification.state) {
-      this.state = notification.state;
+      this.state = decisionView(notification.state,this.who);
+      if (this.state.phase!==PbPhaseType.END) {
+        this.endEntry=undefined;
+      } else if (this.endPhase && notification.mutation.some(({mutation:m})=>
+        m?.$case==='changePhase' && m.value.hasChange && m.value.newPhase===PbPhaseType.END)) {
+        this.endEntry=this.state;
+      }
     }
   };
 
@@ -162,12 +177,12 @@ export class AiPlayer implements AiPlayerIO {
       case "chooseActive":
         return createRpcResponse(
           "chooseActive",
-          this.decideActive(payload.value),
+          await this.decideActive(payload.value),
         );
       case "action":
         return createRpcResponse(
           "action",
-          await this.decideAction(payload.value.action),
+          await this.decideAction(decisionActions(payload.value.action)),
         );
       case "selectCard":
         return createRpcResponse(
@@ -186,21 +201,42 @@ export class AiPlayer implements AiPlayerIO {
     return this.state?.player[this.who];
   }
 
-  /**
-   * 开局抓牌阶段：按攻略里"起手留低费、高费换掉"的思路，
-   * 把总费用 ≥3 的牌换掉（最多 2 张）。
-   */
+  // Official talent ids encode the owner between the category and variant.
+  // Restrict the hint to action talents with a matching live character and
+  // a simple, immediately affordable opening cost (no energy requirement).
+  private openingOwner(id:number) {
+    if (!fullData(this.data)) { return; }
+    const def=this.data.entities.get(id);
+    if (!def?.tags.includes('talent') || !def.tags.includes('action')) { return; }
+    const owner=this.me?.character.find(c=>!c.defeated && Math.floor(id/10)===20000+c.definitionId);
+    const cost=this.me?.handCard.find(c=>c.definitionId===id)?.definitionCost;
+    if (owner && cost?.length===1 && cost[0].count<=3 && Number(cost[0].type)===elementOfCharacter(owner.definitionId)) {
+      return owner.id;
+    }
+  }
+
+  /** Opening resource supports are useful once; spare copies can be exchanged. */
   private decideSwitchHands(_request: SwitchHandsRequest) {
     const hand = this.me?.handCard ?? [];
-    if (hand.length < 5) {
+    if (!hand.length) {
       return { removedHandIds: [] };
     }
+    // Avoid reserving two expensive setups when a resource support is already kept.
+    const data=this.data;
+    const costlySupport=fullData(data) && hand.some(card=>data.entities.get(card.definitionId)?.type==='support' &&
+      card.definitionCost.some(r=>r.count>=3));
     // 作者攻略里的留牌建议（人工分析出来的 keep 列表）
     const hint = this.deckKey ? AUTHOR_HINTS[this.deckKey] : undefined;
     const hintKeep = new Set(hint?.keep ?? []);
     // 起手：高费换掉，但训练胜率高的牌（先验）即使贵也尽量留；攻略点名要留的直接减分
-    const keepScore = (card: { definitionId: number; definitionCost: ReadonlyArray<{ count: number }> }) => {
+    const keepScore = (card: (typeof hand)[number]) => {
+      if (card.definitionCost.some(r=>r.type===PbDiceRequirementType.LEGEND)) { return 0; }
       const cost = card.definitionCost.reduce((sum, req) => sum + req.count, 0);
+      const first = hand.find(c=>c.definitionId===card.definitionId) === card;
+      if (!costlySupport && !this.me?.activeCharacterId && this.openingOwner(card.definitionId)!==undefined) {
+        return first?0:3;
+      }
+      if (card.definitionId===322001 && first) { return 0; }
       const prior = CARD_PRIORS[card.definitionId];
       // 本地对局经验：留牌阶段也给单卡先验一点权重，和全局先验叠加但幅度更小
       const localPrior = this.cardPriors?.get(card.definitionId) ?? 0;
@@ -210,7 +246,6 @@ export class AiPlayer implements AiPlayerIO {
     const removedHandIds = [...hand]
       .sort((left, right) => keepScore(right) - keepScore(left))
       .filter((card) => keepScore(card) >= 3)
-      .slice(0, 2)
       .map((card) => card.id);
     if (removedHandIds.length > 0) {
       this.log(`${this.name} 换掉起手高费牌 ${JSON.stringify(removedHandIds)}`);
@@ -225,16 +260,48 @@ export class AiPlayer implements AiPlayerIO {
       return { diceToReroll: [] };
     }
     const wanted = this.collectWantedDice();
+    const activeCost = new Map<number, number>();
+    for (const skill of this.me?.initiativeSkill ?? []) {
+      for (const {type,count} of skill.definitionCost) {
+        if (type >= 1 && type <= 7) {
+          activeCost.set(type, Math.max(activeCost.get(type) ?? 0, count));
+        }
+      }
+    }
+    // At the actual roll (never at the previous declaration), a charged
+    // last character racing for first action needs its skill color more than
+    // an incidental matching pair for an aligned card. Keep normal priorities
+    // if the required colors are already covered or the skill is unavailable.
+    const state=this.state, me=this.me;
+    const active=me?.character.find(c=>c.id===me.activeCharacterId && !c.defeated);
+    if (state?.phase===PbPhaseType.ROLL && state.currentTurn===this.who && me && active &&
+        active.health<=3 && !active.specialEnergyName && !(active.tags & CHARACTER_TAG_DISABLE_SKILL) &&
+        state.player.every(p=>p.character.filter(c=>!c.defeated).length===1)) {
+      const ready=me.initiativeSkill.flatMap(({definitionCost:cost})=>{
+        const energy=cost.find(r=>r.type===PbDiceRequirementType.ENERGY)?.count;
+        const color=cost.find(r=>r.type>=1 && r.type<=7);
+        if (!energy || active.energy<energy || !color || cost.some(r=>r.type!==color.type &&
+            r.type!==PbDiceRequirementType.ENERGY && r.type!==0) ||
+            cost.reduce((n,r)=>n+r.count,0)-energy>dice.length) { return []; }
+        return [color];
+      });
+      const focus=ready[0];
+      if (focus && ready.every(r=>r.type===focus.type) &&
+          dice.filter(d=>d===DiceType.Omni || Number(d)===focus.type).length<focus.count) {
+        return {diceToReroll:dice.filter(d=>d!==DiceType.Omni && Number(d)!==focus.type)};
+      }
+    }
     const kept = new Map<number, number>();
     const diceToReroll = dice.filter((die) => {
       if (die === DiceType.Omni) {
         return false;
       }
-      if (die === DiceType.Void) {
+      if (die === 0) {
         return true;
       }
       const keptCount = kept.get(die) ?? 0;
-      if (wanted.has(die) && keptCount < MAX_KEEP_PER_TYPE) {
+      const twoSkills = dice.length >= 6 && (activeCost.get(die) ?? 0) >= 3;
+      if (wanted.has(die) && keptCount < Math.max(twoSkills ? 6 : MAX_KEEP_PER_TYPE, activeCost.get(die) ?? 0)) {
         kept.set(die, keptCount + 1);
         return false;
       }
@@ -246,14 +313,35 @@ export class AiPlayer implements AiPlayerIO {
     return { diceToReroll };
   }
 
-  /** 换人：选择血量最健康的角色 */
-  private decideActive(request: ChooseActiveRequest) {
+  /** Opening hand affinity is not a reason to risk a forced replacement. */
+  private async decideActive(request: ChooseActiveRequest) {
     const candidates = (this.me?.character ?? []).filter(
       (c) => request.candidateIds.includes(c.id) && !c.defeated,
     );
+    const entry=this.endEntry;
+    this.endEntry=undefined;
+    if (this.state && entry && candidates.length>1) {
+      const id=await replacementAfterEnd(entry,this.state,this.who,this.data,
+        request.candidateIds,this.version);
+      if (candidates.some(c=>c.id===id) && id!==undefined) { return {activeCharacterId:id}; }
+    }
+    const score = (c: (typeof candidates)[number]) => {
+      const element = elementOfCharacter(c.definitionId);
+      const matching = this.me?.dice.filter(d => d === element || d === DiceType.Omni).length ?? 0;
+      const affinity = !this.me?.activeCharacterId && this.me?.handCard.some(card =>
+        card.definitionCost.some(r=>Number(r.type)===element && r.count>0));
+      const talent=!this.me?.activeCharacterId && this.me?.handCard.some(card=>this.openingOwner(card.definitionId)===c.id);
+      // 雷神开大时给其他角色各充两点。仅在开局按实际能接收的
+      // 充能量打破血量偏好，不影响阵亡后的强制换人。
+      const teamEnergy = c.definitionId === 1407 && !this.me?.activeCharacterId
+        ? candidates.reduce((sum, ally) => ally.id === c.id || ally.specialEnergyName ? sum :
+          sum + Math.min(2, Math.max(0, ally.maxEnergy - ally.energy)), 0) : 0;
+      return c.health + teamEnergy * 0.4 + c.energy * 0.5 + (matching >= 3 ? 2 : 0) + (talent ? 3 : affinity ? 0.75 : 0) -
+        (c.tags & CHARACTER_TAG_DISABLE_SKILL ? 6 : 0);
+    };
     const chosen = candidates.reduce<(typeof candidates)[number] | null>(
       (best, cur) =>
-        best === null || activeScore(cur) > activeScore(best) ? cur : best,
+        best === null || score(cur) > score(best) ? cur : best,
       null,
     );
     return {
@@ -262,39 +350,36 @@ export class AiPlayer implements AiPlayerIO {
   }
 
   /** 行动：挑分数最高的合法动作 */
-  private async decideAction(actions: readonly Action[]) {
-    const validIndexes = actions.flatMap((action, index) =>
-      action.validity === ActionValidity.VALID ? [index] : [],
+  private async decideAction(input: readonly Action[]) {
+    const actions = this.state && input.some(a=>a.isFast && a.action?.$case==='playCard' && a.autoSelectedDice.length)
+      ? planPayments(readPosition(this.state,this.who,input),input) : input;
+    const pool = actions.flatMap((action, index) =>
+      isPayable(action) ? [index] : [],
     );
-    if (validIndexes.length === 0) {
-      return { chosenActionIndex: 0, usedDice: [] };
-    }
-    // 记住技能费用，下一轮重投骰子时用得上
-    for (const index of validIndexes) {
-      for (const req of actions[index].requiredCost) {
-        if (req.type >= PbDiceRequirementType.CRYO && req.type <= PbDiceRequirementType.DENDRO) {
-          this.wantedDice.add(req.type);
-        }
-      }
+    if (!pool.length) {
+      throw new Error("No payable action");
     }
     if (this.state === null) {
-      return { chosenActionIndex: validIndexes[0], usedDice: [] };
+      return { chosenActionIndex: pool[0], usedDice: [...actions[pool[0]].autoSelectedDice] };
     }
-    const usable = validIndexes.filter((index) => isPayable(actions[index]));
-    const pool = usable.length > 0 ? usable : validIndexes;
     const authorHints = this.deckKey ? AUTHOR_HINTS[this.deckKey] : undefined;
-    const best = pickAction(actions, pool, {
+    const endPlan = this.endPhase ? await planEndPhase(this.state,this.who,this.data,actions,pool,this.version) : undefined;
+    if (endPlan?.end.status==='unknown') { this.log(`结束推演不可用：${endPlan.end.reason}`); }
+    const context = {
+      endPlan,
       who: this.who,
       state: this.state,
-      noise: this.noise,
-      rng: this.rng,
-      style: this.style,
       weights: this.weights,
       data: this.data,
       authorCards: authorHints?.play?.length ? new Set(authorHints.play) : undefined,
       authorBonus: 0.35,
       cardPriors: this.cardPriors,
-    });
+    };
+    const initial = pickAction(actions, pool, {...context, noise:this.noise, rng:this.rng});
+    const opening=this.endPhase?await betterOpening(actions,pool,initial.index,context,this.version):undefined;
+    const tempo = this.endPhase && opening === undefined
+      ? await planTempo(actions, pool, initial.index, context, this.version) : undefined;
+    const best=opening===undefined?(tempo ?? initial):{index:opening,reason:'快速牌后可清场'};
     // 难度控制：按失误率随机出一手（故意变弱）
     if (this.blunderRate > 0 && this.rng() < this.blunderRate) {
       const randomIndex = pool[Math.floor(this.rng() * pool.length)];
@@ -310,20 +395,22 @@ export class AiPlayer implements AiPlayerIO {
       `${this.name} 启发式首选 #${best.index} ${describeAction(chosen)}（${best.reason}）`,
     );
     if (this.selectAction) {
-      const heuristicScores = scoreActions([...actions], pool, {
-        who: this.who,
-        state: this.state,
-        style: this.style,
-        weights: this.weights,
-        data: this.data,
-      });
+      const heuristicScores = scoreActions(actions, pool, context);
+      if (opening!==undefined || tempo) {
+        const row=heuristicScores.find(r=>r.index===best.index);
+        if (row) { row.score=Math.max(...heuristicScores.map(r=>r.score))+1; }
+      }
+      let position: DecisionPosition | undefined;
       const custom = await this.selectAction({ action: [...actions] }, {
+        endForecast:endPlan?.end,
+        initiative:endPlan?.initiative,
+        get position() { return position ??= readPosition(context.state,context.who,actions,endPlan?.end); },
         who: this.who,
         state: this.state,
         heuristicIndex: best.index,
         heuristicScores,
       });
-      if (custom) {
+      if (custom && pool.includes(custom.chosenActionIndex)) {
         return custom;
       }
     }
@@ -350,8 +437,8 @@ export class AiPlayer implements AiPlayerIO {
 
   /** 汇总"可能会用到的元素骰" */
   private collectWantedDice(): Set<number> {
-    const wanted = new Set<number>(this.wantedDice);
-    for (const card of this.me?.handCard ?? []) {
+    const wanted = new Set<number>();
+    for (const card of [...(this.me?.handCard ?? []), ...(this.me?.initiativeSkill ?? [])]) {
       for (const req of card.definitionCost) {
         if (
           req.type >= PbDiceRequirementType.CRYO &&
@@ -393,16 +480,6 @@ export function createAi(options: AiOptions): AiPlayer {
   return new AiPlayer(options);
 }
 
-/** 骰子够不够：采集脚本要复刻 AI 的候选池，否则候选里会混进付不起的动作 */
-export function isPayable(action: Action): boolean {
-  const needsDice = action.requiredCost.some(
-    (req) =>
-      req.type !== PbDiceRequirementType.ENERGY &&
-      req.type !== PbDiceRequirementType.LEGEND,
-  );
-  return !needsDice || action.autoSelectedDice.length > 0;
-}
-
 function describeAction(action: Action): string {
   const act = action.action;
   if (!act) {
@@ -427,18 +504,11 @@ function describeAction(action: Action): string {
  * 1501 风、1601 岩、1701 草）。拿不到牌库定义时的兜底。
  */
 function elementOfCharacter(definitionId: number): number | null {
-  if (definitionId < 1100 || definitionId >= 1800) {
+  if (definitionId < 1100 || definitionId >= 2800) {
     return null;
   }
-  return Math.floor(definitionId / 100) % 10;
-}
-
-function activeScore(character: {
-  health: number;
-  maxHealth: number;
-  energy: number;
-}) {
-  return character.health + character.energy * 0.5;
+  const element = Math.floor(definitionId / 100) % 10;
+  return element >= 1 && element <= 7 ? element : null;
 }
 
 function createRng(seed: number) {

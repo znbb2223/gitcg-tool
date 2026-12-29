@@ -18,9 +18,10 @@
  * 估计"我现在有多大的赢面"。纯代码、静默模式，不占界面。
  */
 
-import { Game, deserializeGameStateLog, serializeGameStateLog, type GameState } from "@gi-tcg/core";
+import { Game, deserializeGameStateLog, type GameState } from "@gi-tcg/core";
 import type { GameData } from "@gi-tcg/core/data";
-import { determinizeState, evaluateState, fastReply } from "./search";
+import { sampleWorld, evaluateState, fastReply } from "./search";
+import { decisionLog } from "./observation";
 
 export interface PonderOptions {
   data: GameData;
@@ -34,6 +35,8 @@ export interface PonderOptions {
   realisticHidden?: boolean;
   /** 每条线最多推进多少动作，0 表示下到结束 */
   maxActions?: number;
+  /** Evaluation only: fixed sample count, independent of device speed. */
+  fixedRollouts?: number;
   rng?: () => number;
 }
 
@@ -48,40 +51,41 @@ export async function ponderPosition(options: PonderOptions): Promise<PonderResu
   const startedAt = Date.now();
   const rng = options.rng ?? Math.random;
   const maxActions = options.maxActions ?? 16;
-  const serialized = JSON.stringify(
-    serializeGameStateLog([{ state: options.state, canResume: true }]),
-  );
+  const fixed = options.fixedRollouts;
+  if (fixed !== undefined && (!Number.isSafeInteger(fixed) || fixed < 1 || !options.rng)) {
+    throw new RangeError("Fixed ponder needs positive rollouts and seeded RNG");
+  }
+  const serialized = decisionLog(options.state, options.who, options.perfectInformation);
   let scoreSum = 0;
   let rollouts = 0;
   const deadline = startedAt + options.budgetMs;
 
-  while (Date.now() < deadline) {
+  while (fixed === undefined ? Date.now() < deadline : rollouts < fixed) {
     const restored = deserializeGameStateLog(
       options.data,
       JSON.parse(serialized),
     )[0].state;
-    if (!options.perfectInformation) {
-      determinizeState(restored, options.who, rng, {
-        realisticHidden: options.realisticHidden,
-      });
-    }
-    // 推演只需要粗排序，跳过动作预览能显著提高同样时间内的 rollout 数
-    const game = new Game(restored, { silent: true, skipPreview: true });
     let actionCount = 0;
     let cutShort = false;
+    const game = new Game(options.perfectInformation ? restored : sampleWorld(restored,options.who,rng), {
+      silent: true, skipPreview: true,
+      stopBeforeAction: () => {
+        cutShort = maxActions > 0 && actionCount >= maxActions;
+        return cutShort;
+      },
+    });
     const responder = async (request: Parameters<typeof fastReply>[0]) => {
       if (request.request?.$case === "action") {
         actionCount += 1;
-        if (maxActions > 0 && actionCount > maxActions) {
-          cutShort = true;
-          throw new Error("ponder cutoff");
-        }
       }
       return fastReply(request, null, rng);
     };
     game.players[0].io = { notify: () => {}, rpc: responder };
     game.players[1].io = { notify: () => {}, rpc: responder };
-    const winner = await game.start().catch(() => void 0);
+    let fault: Error | undefined;
+    game.onIoError = error => { fault = error; };
+    const winner = await game.start();
+    if (fault) { throw fault; }
     const score = cutShort
       ? (evaluateState(game.state, options.who) + 1) / 2
       : winner === options.who
@@ -89,6 +93,7 @@ export async function ponderPosition(options: PonderOptions): Promise<PonderResu
         : winner === null
           ? 0.5
           : 0;
+    if (!Number.isFinite(score)) { throw new RangeError("Invalid estimate"); }
     scoreSum += score;
     rollouts += 1;
   }

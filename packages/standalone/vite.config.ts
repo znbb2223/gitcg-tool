@@ -13,6 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import { resolve } from 'node:path';
 import { defineConfig } from "vite";
 import gts from "@gi-tcg/unplugin-gts/rolldown";
 import solid from "@solidjs/vite-plugin";
@@ -20,12 +21,19 @@ import babel from "@rollup/plugin-babel";
 import { viteStaticCopy } from "vite-plugin-static-copy";
 
 export default defineConfig({
+  worker: {format:'iife'},
   resolve: {
     alias: {
+      '@gi-tcg/ai':resolve('../ai/src/index.ts'),
+      '@gi-tcg/web-ui-core/style.css':resolve('../web-ui-core/dist/style.css'),
+      '@gi-tcg/web-ui-core':resolve('../web-ui-core/dist/index.js'),
+      '@gi-tcg/core':resolve('../core/src'),
       "solid-js/web": "@solidjs/web",
     },
   },
   build: {
+    target: process.env.GITCG_COMPAT === '83' ? 'chrome83' : 'chrome120',
+    cssTarget: process.env.GITCG_COMPAT === '83' ? 'chrome83' : 'chrome120',
     rollupOptions: {
       input: {
         main: "index.html",
@@ -53,7 +61,7 @@ export default defineConfig({
     viteStaticCopy({
       watch: null,
       silent: true,
-      targets: [
+      targets: process.env.GITCG_COMPAT ? [] : [
         {
           src: "../data-code-analyzer/src/result.json",
           rename: "data-code-analyze-result.json",

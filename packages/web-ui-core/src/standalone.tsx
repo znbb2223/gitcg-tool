@@ -24,9 +24,12 @@ import {
   DEFAULT_ASSETS_MANAGER,
 } from "@gi-tcg/assets-manager";
 import type { HistoryBlock } from "./history/typings";
+import type { PlayerInfo } from './client';
 
 export interface StandaloneChessboardProps extends ComponentProps<"div"> {
   who: 0 | 1;
+  myPlayerInfo?:PlayerInfo;
+  oppPlayerInfo?:PlayerInfo;
   assetsManager?: AssetsManager;
   locale?: Locale;
   state: PbGameState;

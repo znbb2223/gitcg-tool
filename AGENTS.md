@@ -1,11 +1,11 @@
-# 七圣召唤工具 · 180 / 7.3.0
+# 七圣召唤工具 · 183 / 7.3.0
 
-先读 [交接](docs/HANDOFF-180.zh.md)、[已知问题](docs/KNOWN-ISSUES.zh.md)、[构建](docs/BUILD.zh.md)。不要以旧总结或工作树版本号代替二进制证据。
+先读 [交接](docs/HANDOFF-183.zh.md)、[已知问题](docs/KNOWN-ISSUES.zh.md)、[构建](docs/BUILD.zh.md)。不要以旧总结或工作树版本号代替二进制证据。
 
 - 固定 20:9、三布局、离线零权限、原存储 origin、分档路由与逻辑图片。改动另开分支，不能修改用户环境或真实存档。
-- 源码、43 段编译后补丁和分档装配共同决定画面。干净检出：`sh build-oneclick.sh --from-apk /path/180.apk`。未签名输出，不会生成密钥。
+- 源码、17 层棋盘样式和分档装配共同决定画面。干净检出：`sh build-oneclick.sh --from-apk /path/180.apk /path/183.apk`。未签名输出，不会生成密钥。
 - 不把用户截图、原视频、证书私钥、下载物、牌库数据或训练日志放进 Git。不要清理未经确认的历史资料。
-- 改文档同步两份内置副本；代码测试和回归范围见 [测试](docs/TESTING.zh.md)。
+- 改文档同步全部九份内置副本；代码测试和回归范围见 [测试](docs/TESTING.zh.md)。
 
 ## Commits and PR Titles
 

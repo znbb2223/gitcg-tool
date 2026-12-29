@@ -21,6 +21,7 @@ import { rowSlot } from "./portable-geometry/board";
 // projected back onto the compact hand plane, not CSS pixels.
 export type Size = [height: number, width: number, frame: {
   mobile: boolean;
+  preRoll?: boolean;
   handLeft: number;
   handRight: number;
   topRight: number;
@@ -62,6 +63,10 @@ const HAND_CARD_BLURRED_SHOW_WIDTH = 10;
 const HAND_CARD_FOCUSING_AREA_HEIGHT_WHEN_DRAGGING = CARD_HEIGHT + 10;
 export const SHOWING_CARD_X_MARGIN = 60;
 
+export function anchoredBoard() {
+  return typeof document !== 'undefined' && document.body.dataset.gameLayout==='anchor' && document.body.classList.contains('game-active');
+}
+
 export function getCharacterAreaPos(
   [height, width, frame]: Size,
   opp: boolean,
@@ -98,7 +103,7 @@ export function getCharacterAreaPos(
     // this project's 110-unit board and 48-unit character wrapper.
     return [
       halfWidth - CARD_WIDTH / 2 + (index - 1) * 23.8,
-      halfHeight - 24 + (opp ? -1 : 1) * (isActive ? 21.8 : 26.5),
+      halfHeight - 24 + (opp ? -1 : 1) * ((isActive ? 21.8 : 26.5) + (anchoredBoard()?Math.max(0,height-110)*0.137:0)),
     ];
   }
   return [characterAreaX, characterAreaY];
@@ -121,7 +126,7 @@ export function getEntityPos(
     // bottom skill strip on the summon side. Mirror rows, not their order.
     const support = type === "support";
     const outer = Math.min(
-      halfWidth - 36.5,
+      halfWidth - (anchoredBoard()?32.5:36.5),
       79.6 + Math.max(0, width - MINIMUM_WIDTH / 0.9) / 4,
     );
     const column = index % 2;
@@ -129,7 +134,7 @@ export function getEntityPos(
     const x = support
       ? halfWidth - outer + column * 18.5
       : halfWidth + outer - 13 - (1 - column) * 18.5;
-    const first = support ? 6.3 : 1.5;
+    const first = (support ? 6.3 : 1.5)+(anchoredBoard()?Math.max(0,height-110)*0.11:0);
     // AG1 #40/#45: own support rows are 280 px apart at 1440 px.
     const measured = !opp && Math.abs(width / height - 20 / 9) < 0.005;
     const pitch = support ? (measured ? 21.4 : 18) : 16.7;
@@ -177,6 +182,12 @@ export function getHandCardBlurredPos(
     : (opp ? -CARD_HEIGHT - 6 : height + 6);
   const left = opp ? 0 : frame.handLeft;
   const right = opp ? Math.min(frame.topRight, width - 22) : frame.handRight;
+  if(opp && frame.mobile && anchoredBoard()){
+    const mid=width*(0.5+(0.68938-0.5)*ratio)-3.2;
+    const end=width*(0.5+((frame.preRoll?0.778:0.825)-0.5)*ratio)-3.2;
+    const pitch=frame.preRoll?Math.max(3.3,(width*0.177*ratio-CARD_WIDTH)/4):Math.min(9.6,(width*0.253*ratio-CARD_WIDTH)/4);
+    return [rowSlot(totalCount,index,CARD_WIDTH,pitch,width*0.30-3.2,end,mid)+CARD_WIDTH,y];
+  }
   const x = rowSlot(totalCount, index, CARD_WIDTH,
     frame.mobile ? (opp ? 9.6 : 9.3) : HAND_CARD_BLURRED_SHOW_WIDTH,
     left, right, opp ? right : width / 2);
@@ -198,7 +209,7 @@ export function getHandCardFocusedPos(
   const x = rowSlot(totalCount, index, CARD_WIDTH, step,
     width / 2 - half, width / 2 + half, width / 2, hoveringIndex, 2);
   const lift = hoveringIndex === index ? 3 : 0;
-  return [x, opp ? lift : height - CARD_HEIGHT - lift];
+  return [x, opp ? lift : height - CARD_HEIGHT - lift - (anchoredBoard()?Math.max(0,height-110)*0.15:0)];
 }
 
 export function getPilePos([height, width, frame]: Size, opp: boolean): Pos {
@@ -207,7 +218,8 @@ export function getPilePos([height, width, frame]: Size, opp: boolean): Pos {
   // for it when keeping both decks centred around the middle divider.
   const x = frame.mobile ? 36.2 : (width - MINIMUM_WIDTH) / 2 + 24;
   const y = base + MINIMUM_HEIGHT * (opp ? 0.393 : 1.1);
-  return [x, y + (frame.mobile ? (height - 110) / 8 : 0)];
+  const shift=anchoredBoard()?0.125+(opp?-0.17:0.17):0.125;
+  return [x, y + (frame.mobile ? (height - 110)*shift+(anchoredBoard()?0.1535:0) : 0)];
 }
 
 export function shouldFocusHandWhenDragging([height]: Size, currentY: number) {
@@ -221,10 +233,11 @@ export function getShowingCardPos(
   index: number,
 ): Pos {
   const y = height / 2 - CARD_HEIGHT / 2;
+  const span = anchoredBoard()?Math.min(160,width*0.65):MINIMUM_WIDTH-SHOWING_CARD_X_MARGIN;
   const gapX =
-    (MINIMUM_WIDTH - SHOWING_CARD_X_MARGIN - totalCount * CARD_WIDTH) /
+    (span - totalCount * CARD_WIDTH) /
     (totalCount + 1);
-  const xStart = (width - MINIMUM_WIDTH + SHOWING_CARD_X_MARGIN) / 2 + gapX;
+  const xStart = (width - span) / 2 + gapX;
   const x = xStart + index * (CARD_WIDTH + gapX);
   return [x, y];
 }

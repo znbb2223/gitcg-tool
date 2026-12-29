@@ -1,4 +1,4 @@
-# 模拟器 UI · 180 基准
+# 模拟器 UI · 183（沿用 180 基准）
 
 先记住一条：**切到完全 20:9 后，三个选项看起来一样是正确行为。** 验不同布局要增加非 20:9 视口，不要为了截图强制篡改运行态模式。
 
@@ -12,9 +12,9 @@
 
 ## 排障地图
 
-- `layout.ts`、`components/Chessboard.tsx`、`action.ts` 和 `release180/app-edits.json` 共同决定角色区、手牌、历史和回放。`board19`–`board29` 负责皮肤、提示、支付、重投和控件；`board30`、`32`、`34`–`38` 补历史、交换、短屏、舞台与留边。按实际清单加载，不要把中断编号填满。
-- 早期内核不要直接套现代 `scale/translate`、`:has`、`cqh` 和容器查询。`build.cjs` 和 `compat.js` 生成兼容档；保留现代脚本原生执行。精确 1:1 也需命中横屏棋盘规则。
+- `layout.ts`、`components/Chessboard.tsx`、`action.ts` 和源组件中的回放逻辑 共同决定角色区、手牌、历史和回放。`board19`–`board29` 负责皮肤、提示、支付、重投和控件；`board30`、`32`、`34`–`38` 补历史、交换、短屏、舞台与留边。按实际清单加载，不要把中断编号填满。
+- 早期内核不要直接套现代 `scale/translate`、`:has`、`cqh` 和容器查询。`board-layers.cjs` 结合 `compat.js` 和 `keyframes83.js` 生成兼容档；保留现代脚本原生执行。精确 1:1 也需命中横屏棋盘规则。
 - 180 的 `confirm45.css` 在分档后追加。按钮外观来自无字透明底图，文字独立。换牌保留 flex 占位，重投绝对定位；二者同宽高和变换比例，重投仍保留阶段可见性。不要用一个强制 display 把投掷中的按钮提前显示。
 - 重投检查 8 颗骰子中心的 `elementFromPoint`，同时检查标题、按钮是否相交。先等 idle，再记录首帧和稳定帧，不把动画中状态混在一起。
 
-[实测范围](TESTING.zh.md) · [接手](HANDOFF-180.zh.md) · [用户设置](SETTINGS.zh.md)
+[实测范围](TESTING.zh.md) · [接手](HANDOFF-183.zh.md) · [用户设置](SETTINGS.zh.md)

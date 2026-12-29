@@ -551,6 +551,7 @@ export function updateHistory(
                 type: "elementalTuning",
                 who: m.who as 0 | 1,
                 cardDefinitionId: definitionId,
+                cardInstance32:m.entity?.id,
                 children: [],
                 indent: history.currentIndent,
               };

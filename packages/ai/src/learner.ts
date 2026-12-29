@@ -105,9 +105,9 @@ function bump(
   bucket[id] = entry;
 }
 
-/** 牌组指纹：角色 + 排序后的卡牌 */
-export function deckKey(deck: Deck): string {
-  return `${deck.characters.join(",")}|${[...deck.cards].sort((a, b) => a - b).join(",")}`;
+import { identityOf } from "./deck-identity";
+export function deckKey(deck: { characters: readonly number[]; cards: readonly number[] }) {
+  return identityOf(deck.characters,deck.cards);
 }
 
 /** 记录一局的结果（双方牌组都会计入） */

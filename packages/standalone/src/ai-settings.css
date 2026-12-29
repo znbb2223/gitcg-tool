@@ -28,3 +28,10 @@ body { background-color: var(--g-bg); color: var(--g-text); font-family: system-
 .ai-row > span { flex: 0 0 118px; }
 .ai-row > em { font-style: normal; font-size: 12px; color: #877c67; flex: 1; text-align: right; }
 .ai-row > input[type="number"] { width: 88px; background: #16120d; color: #e8e6e1; border: 1px solid #4a3f2d; border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+
+.ai-settings-body{width:min(100%,640px);box-sizing:border-box;margin:0 auto}
+.ai-settings-body nav{display:flex;margin-bottom:16px;padding:4px;background:#16202c;border-radius:14px}
+.ai-settings-body nav button{flex:1;padding:10px 0;border:none;color:#ddcfb4;background:transparent;border-radius:10px}
+.ai-settings-body nav button[aria-pressed=true]{background:#e8d5ac;color:#272f40;font-weight:bold}
+.ai-settings-body :is(input,select){min-width:0;min-height:32px}
+.ai-settings-body small,.ai-settings-body [role=status]{color:#afa68e;line-height:1.6;font-size:12px}

@@ -29,6 +29,7 @@ import {
   PbEntityArea,
   PbEntityType,
   PbPhaseType,
+  PbMoveEntityReason,
   PbPlayerStatus,
   type PbExposedMutation,
 } from "@gi-tcg/typings";
@@ -37,6 +38,7 @@ import {
   createSignal,
   type Accessor,
   createStore,
+  untrack,
 } from "solid-js";
 import type { ComponentProps, JSX } from "@solidjs/web";
 import {
@@ -52,6 +54,7 @@ import type {
   RpcResponsePayloadOf,
 } from "@gi-tcg/core";
 import { QueueManager } from "./queue_manager";
+import {exchange34} from './exchange';
 import { parseMutations, type ParseMutationContext } from "./mutations";
 import { createUiTranslator, UiContext, type Locale } from "./hooks/context";
 import {
@@ -142,6 +145,8 @@ export interface ClientOption {
 
 export interface WebUiPlayerIO extends CancellablePlayerIO {
   cancelRpc: () => void;
+  waitForBoard: () => Promise<void>;
+  resetHistory: (rows?: readonly unknown[]) => void;
   /** 导出当前累积的历史块（录日志/回放用） */
   getHistoryBlocks?: () => readonly unknown[];
   oppController: IOppChessboardController;
@@ -269,6 +274,7 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
     }
   };
 
+  let exchanged=0;
   const createDispatcher = (signal: AbortSignal): RpcDispatcher => ({
     chooseActive: async ({ candidateIds }) => {
       // 等待当前的 ui 动画渲染完成
@@ -276,7 +282,9 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
       if (viewType() === "switchHandsEnd") {
         forceRefreshData();
         const pause = (ms: number) => waitForUi(new Promise<void>((resolve) => setTimeout(resolve, ms)), signal);
-        await pause(620);
+        await pause(90);
+        await exchange34(exchanged,signal);
+        exchanged=0;
         setViewType("normal");
         await pause(480);
       }
@@ -428,13 +436,29 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
     previousPlayerStatusMutationStatus: null,
   };
 
+  let previous:PbGameState|undefined;
+  let record:HistoryData={blocks:[],currentIndent:0,recorder:new StateRecorder()};
   const io: WebUiPlayerIO = {
     oppController,
+    waitForBoard: () => uiQueue.drain(),
     cancelRpc,
-    getHistoryBlocks: () => history.blocks,
+    getHistoryBlocks: () => record.blocks,
+    resetHistory(rows=[]){
+      previous=undefined;exchanged=0;
+      const blocks=JSON.parse(JSON.stringify(rows));
+      record={blocks,currentIndent:0,recorder:new StateRecorder()};
+      setHistory(h=>{h.blocks=structuredClone(blocks);h.currentIndent=0;h.recorder=new StateRecorder();});
+    },
     notify: ({ mutation, state }) => {
       if (!state) {
         return;
+      }
+      updateHistory(previous,mutation,record);
+      previous=state;
+      if(state.phase===PbPhaseType.INIT_HANDS){
+        for(const {mutation:m} of mutation){
+          if(m?.$case==='switchHandsDone' && m.value.who!==who){exchanged=m.value.count;}
+        }
       }
       const turn = state.currentTurn;
       const involvesMySupport = involvesMySupportArea(mutation, who);
@@ -442,6 +466,10 @@ export function createClient(who: 0 | 1, option: ClientOption = {}): Client {
         async () => {
           state = oppController.mergeState(state!);
           const parsed = parseMutations(mutation, parseMutationContext);
+          if(state.phase===PbPhaseType.INIT_HANDS && untrack(viewType)!=='normal'){
+            const away=new Set(mutation.flatMap(({mutation:m})=>m?.$case==='moveEntity' && m.value.reason===PbMoveEntityReason.SWITCH && m.value.fromWho!==who?[m.value.entity?.id]:[]));
+            if(away.size){parsed.animatingCards=parsed.animatingCards.filter(c=>!away.has(c.data.id));}
+          }
           setHistory((history) => updateHistory(savedState, mutation, history));
           const { promise, resolve } = Promise.withResolvers<void>();
           setData({

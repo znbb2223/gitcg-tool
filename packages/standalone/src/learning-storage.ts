@@ -13,69 +13,15 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import { EXPERIENCE_SEED, mergeLearning, mergeLearningDedup } from "@gi-tcg/ai";
-import type { MemoryEntry } from "@gi-tcg/ai";
-import type {
-  DecisionMemoryData,
-  EvolutionGameRecord,
-  LearningData,
-} from "@gi-tcg/ai";
+import type { DecisionMemoryData, EvolutionGameRecord } from "@gi-tcg/ai";
+import { appendMatches, readMatches, summarize, RULES } from "./match-ledger";
 
-const STORAGE_KEY = "gi-tcg-ai-learning-v1";
-
-/**
- * 读经验：优先本地存档；没有时才用内置种子。
- * 内置种子是离线跑出来的经验，保证 AI 一开局就不是"白板"。
- */
-function withVersion(learning: LearningData): LearningData {
-  if (!learning.gameVersion) {
-    learning.gameVersion = "unknown";
-  }
-  if (!learning.versions) {
-    learning.versions = {
-      [learning.gameVersion]: {
-        games: learning.games,
-        wins: 0,
-        draws: 0,
-      },
-    };
-  }
-  return learning;
+export function loadLearning(rules = RULES) {
+  try { return summarize(readMatches(),rules); }
+  catch { return null; }
 }
 
-export function loadLearning(): LearningData | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return withVersion(structuredClone(EXPERIENCE_SEED));
-    }
-    const parsed = JSON.parse(raw) as LearningData;
-    if (parsed?.kind !== "gi-tcg-ai-learning" || parsed.version !== 1) {
-      return withVersion(structuredClone(EXPERIENCE_SEED));
-    }
-    return withVersion(parsed);
-  } catch {
-    return withVersion(structuredClone(EXPERIENCE_SEED));
-  }
-}
-
-export function saveLearning(learning: LearningData) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(learning));
-  } catch {
-    // 存不下就下次再说，训练结果在内存里仍然有效
-  }
-}
-
-export function clearLearning() {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-}
-
-const MEMORY_KEY = "gi-tcg-ai-memory-v1";
+const MEMORY_KEY = "gi-tcg-ai-memory-v2";
 
 /** 读回决策记忆（复用过的局面） */
 export function loadMemory(): DecisionMemoryData | null {
@@ -102,7 +48,7 @@ export function saveMemory(memory: DecisionMemoryData) {
   }
 }
 
-const GAME_LOG_KEY = "gi-tcg-ai-game-log-v1";
+const GAME_LOG_KEY = "gi-tcg-ai-game-log-v2";
 /** 训练日志最多保留的局数，避免把 localStorage 塞爆 */
 const GAME_LOG_LIMIT = 2000;
 
@@ -132,49 +78,15 @@ export function appendGameRecords(records: EvolutionGameRecord[]) {
   }
 }
 
-/** 导出对局日志：学习数据 + 决策记忆 + 对局日志，便于继承或离线分析 */
-export function exportExperience(): string {
-  return JSON.stringify(
-    {
-      kind: "gi-tcg-ai-experience-bundle",
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      learning: loadLearning() ?? EXPERIENCE_SEED,
-      memory: loadMemory(),
-      games: loadGameRecords(),
-    },
-    null,
-    1,
-  );
+/** 页面内只交换新版对局；含设置和历史数据的完整备份由首页处理。 */
+export function exportExperience() {
+  return JSON.stringify({kind:"gi-tcg-ai-experience-bundle",version:3,matches:readMatches()});
 }
-
-/** 导入对局日志：学习数据合并、记忆取访问次数多的、日志追加并去重 */
-export function importExperience(raw: string): { games: number; decks: number } {
+export function importExperience(raw: string) {
   const parsed = JSON.parse(raw);
-  if (parsed?.kind !== "gi-tcg-ai-experience-bundle") {
-    throw new Error("不是对局日志文件");
+  if (parsed?.kind !== "gi-tcg-ai-experience-bundle" || parsed.version !== 3) {
+    throw new Error("旧版备份请从首页导入");
   }
-  const current = loadLearning() ?? EXPERIENCE_SEED;
-  const merged = parsed.learning
-    ? mergeLearningDedup(current, parsed.learning)
-    : current;
-  saveLearning(merged);
-
-  const memory = loadMemory() ?? null;
-  if (parsed.memory?.entries) {
-    const target = memory ?? { kind: "gi-tcg-ai-memory", version: 1, entries: {} };
-    for (const [key, entry] of Object.entries(
-      parsed.memory.entries as Record<string, MemoryEntry>,
-    )) {
-      const existing = target.entries[key];
-      if (!existing || existing.visits < entry.visits) {
-        target.entries[key] = entry;
-      }
-    }
-    saveMemory(target);
-  }
-  if (Array.isArray(parsed.games)) {
-    appendGameRecords(parsed.games);
-  }
+  const merged = summarize(appendMatches(parsed.matches));
   return { games: merged.games, decks: Object.keys(merged.decks ?? {}).length };
 }

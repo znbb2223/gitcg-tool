@@ -83,9 +83,11 @@ export function TransformWrapper(props: TransformWrapperProps) {
       // Match the effective height of the classic 0.9 auto-height board, not
       // the background image's intrinsic grid contribution (especially >20:9).
       const referenceHeight = spreadEnabled ? MINIMUM_HEIGHT / 0.9 : MINIMUM_HEIGHT;
+      const referenceWidth=spreadEnabled && document.body.dataset.gameLayout==='anchor' && document.body.classList.contains('game-active')
+        ?Math.min(220,Math.max(207,184+17*containerWidth/containerHeight)):MINIMUM_WIDTH;
       scale = Math.min(
         containerHeight / (UNIT * referenceHeight),
-        containerWidth / (UNIT * MINIMUM_WIDTH),
+        containerWidth / (UNIT * referenceWidth),
       ) * contentScale;
       height = containerHeight / (scale * mergeScale);
       width = containerWidth / (scale * mergeScale);
@@ -105,6 +107,7 @@ export function TransformWrapper(props: TransformWrapperProps) {
       "--chessboard-merge-scale",
       `${mergeScale}`,
     );
+    transformWrapperEl.style.setProperty('--board-cqh43',`${height/100}px`);
     transformWrapperEl.style.gridTemplate = spreadEnabled
       ? "minmax(0, 1fr) / minmax(0, 1fr)"
       : "";

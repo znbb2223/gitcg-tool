@@ -24,6 +24,7 @@
  */
 
 import type { ActionRequest } from "@gi-tcg/typings";
+import { decisionActions } from "./observation";
 
 export interface MemoryEntry {
   /** 上次选中的动作指纹 */
@@ -70,25 +71,10 @@ export function memoryKey(
   serializedState: string,
   request: ActionRequest,
 ): string {
-  const actions = request.action
-    .map((action) => {
-      const act = action.action;
-      if (!act) {
-        return "?";
-      }
-      switch (act.$case) {
-        case "useSkill":
-          return `s${act.value.skillDefinitionId}:${act.value.targetIds.join(".")}`;
-        case "playCard":
-          return `c${act.value.cardId}`;
-        case "switchActive":
-          return `w${act.value.characterId}`;
-        case "elementalTuning":
-          return `t${act.value.removedCardId}`;
-        case "declareEnd":
-          return "e";
-      }
-    })
+  // Include legal targets, cost and payment. Never hash raw draw previews.
+  const actions = decisionActions(request.action)
+    .map(({action,validity,requiredCost,autoSelectedDice,isFast,preview}) =>
+      JSON.stringify([action,validity,requiredCost,autoSelectedDice,isFast,preview]))
     .sort()
     .join(",");
   return `${hash(serializedState)}:${hash(actions)}`;

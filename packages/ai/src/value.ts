@@ -24,8 +24,6 @@
 
 import { DiceType } from "@gi-tcg/core";
 import type { GameState, PlayerState } from "@gi-tcg/core";
-import { EXPERIENCE_SEED } from "./data/experience-seed";
-import { DECK_LIBRARY } from "./data/deck-library";
 
 /** 归一化后的局面特征，顺序固定，查表与神经网络共用 */
 /** 基础 22 维特征 */
@@ -99,7 +97,7 @@ export type FeatureVector = number[];
 export const BASE_FEATURE_ORDER = FEATURE_NAMES;
 export const FEATURE_ORDER = FEATURE_NAMES;
 /** 是否启用牌组强度特征（v3 起默认开启） */
-export const USE_DECK_PRIOR_FEATURE = true;
+export const USE_DECK_PRIOR_FEATURE = false;
 
 function playerOf(state: GameState, who: 0 | 1): PlayerState {
   return state.players[who];
@@ -114,84 +112,9 @@ function activeOf(player: PlayerState): PlayerState["characters"][number] | unde
 /** 装备/状态类实体：挂在角色身上的算装备，场上独立的算状态 */
 function countAttachments(player: PlayerState): number {
   return player.characters.reduce(
-    (sum, character) => sum + character.entities.length,
+    (sum, character) => sum + character.entities.filter(e => e.definition.type === "equipment").length,
     0,
   );
-}
-
-/**
- * 牌组强度先验：把初始牌堆的卡牌胜率、角色的胜率取平均。
- * 结果在 [-1, 1]：正数表示这套牌历史上更常赢。
- * 用 WeakMap 按牌堆数组缓存，避免每步重复计算。
- */
-const deckPriorCache = new WeakMap<readonly object[], number>();
-
-function deckPriorOf(player: PlayerState): number {
-  const pile = player.initialPile as unknown as readonly object[];
-  const cached = deckPriorCache.get(pile);
-  if (typeof cached === "number") {
-    return cached;
-  }
-  const cardRates = player.initialPile.flatMap((definition) => {
-    const record = EXPERIENCE_SEED.cards[definition.id];
-    return record?.games ? [record.wins / record.games] : [];
-  });
-  const characterRates = player.characters.flatMap((character) => {
-    const record = EXPERIENCE_SEED.characters[character.definition.id];
-    return record?.games ? [record.wins / record.games] : [];
-  });
-  const rates = [...cardRates, ...characterRates];
-  // 没有先验时按 50% 处理，避免用 0 误导网络
-  const average = rates.length
-    ? rates.reduce((sum, rate) => sum + rate, 0) / rates.length
-    : 0.5;
-  const value = Math.max(-1, Math.min(1, (average - 0.5) * 4));
-  deckPriorCache.set(pile, value);
-  return value;
-}
-
-/**
- * 对手牌组强度估计：**只用公开信息**（场上三个角色）。
- *
- * 不能读对手的 `initialPile`——那是隐藏信息。这里取牌组库里同角色组合的套牌，
- * 用它们携带卡牌的胜率先验取平均；同队套牌不存在时退化为只看角色先验。
- */
-const guessedDeckPriorCache = new Map<string, number>();
-
-function guessedDeckPriorOf(characters: readonly number[]): number {
-  const key = [...characters].sort((left, right) => left - right).join(",");
-  const cached = guessedDeckPriorCache.get(key);
-  if (typeof cached === "number") {
-    return cached;
-  }
-  const decks = DECK_LIBRARY.filter(
-    (deck) =>
-      characters.length === deck.characters.length &&
-      characters.every((id) => deck.characters.includes(id)),
-  );
-  const rates: number[] = [];
-  for (const deck of decks) {
-    for (const cardId of new Set(deck.cards)) {
-      const record = EXPERIENCE_SEED.cards[cardId];
-      if (record?.games) {
-        rates.push(record.wins / record.games);
-      }
-    }
-  }
-  if (rates.length === 0) {
-    for (const id of characters) {
-      const record = EXPERIENCE_SEED.characters[id];
-      if (record?.games) {
-        rates.push(record.wins / record.games);
-      }
-    }
-  }
-  const average = rates.length
-    ? rates.reduce((sum, rate) => sum + rate, 0) / rates.length
-    : 0.5;
-  const value = Math.max(-1, Math.min(1, (average - 0.5) * 4));
-  guessedDeckPriorCache.set(key, value);
-  return value;
 }
 
 /** 某玩家当前生效的护盾总层数 */
@@ -217,7 +140,7 @@ export function stateFeatureMap(
   who: 0 | 1,
 ): Record<FeatureName, number> {
   const me = playerOf(state, who);
-  const enemy = playerOf(state, 1 - who);
+  const enemy = playerOf(state, who === 0 ? 1 : 0);
   const hpOf = (player: PlayerState) =>
     player.characters.reduce(
       (sum, character) => sum + Math.max(character.variables.health, 0),
@@ -256,7 +179,7 @@ export function stateFeatureMap(
     let energyNeed = 0;
     const wanted = new Set<number>();
     for (const [type, count] of required) {
-      if (type === DiceType.ENERGY) {
+      if (type === DiceType.Energy || type === DiceType.SpecialEnergy) {
         energyNeed += count;
       } else {
         diceNeed += count;
@@ -267,14 +190,14 @@ export function stateFeatureMap(
       (die) => wanted.has(die) || die === DiceType.Omni,
     ).length;
     const diceGap = Math.max(0, diceNeed - matchingDice);
-    const energyGap = Math.max(
-      0,
-      Math.min(energyNeed, active.variables.maxEnergy) - active.variables.energy,
-    );
+    const special = required.has(DiceType.SpecialEnergy) && active.definition.specialEnergy;
+    const energy = special ? active.variables[special.variableName] ?? 0 : active.variables.energy;
+    const energyGap = Math.max(0, energyNeed - energy);
+    const disabled = active.entities.some(e => e.definition.tags.includes("disableSkill"));
     return {
       diceGap: Math.min(diceGap, 4) / 4,
       energyGap: Math.min(energyGap, 3) / 3,
-      ready: diceGap === 0 && energyGap === 0 ? 1 : 0,
+      ready: !disabled && !player.declaredEnd && diceGap === 0 && energyGap === 0 ? 1 : 0,
     };
   };
 
@@ -326,10 +249,7 @@ export function stateFeatureMap(
     round: Math.min(state.roundNumber, 15) / 15,
     iAmFirstSeat: who === 0 ? 1 : 0,
     isMyTurn: state.currentTurn === who ? 1 : 0,
-    deckPriorDiff: USE_DECK_PRIOR_FEATURE
-      ? deckPriorOf(me) -
-        guessedDeckPriorOf(enemy.characters.map((character) => character.definition.id))
-      : 0,
+    deckPriorDiff: 0,
     ...(() => {
       const burst = burstOf(me);
       return {
@@ -368,7 +288,7 @@ export function handcraftedValueV1(state: GameState, who: 0 | 1): number {
       player.dice.length * 0.2
     );
   };
-  return Math.tanh((value(who) - value(1 - who)) / 12);
+  return Math.tanh((value(who) - value(who === 0 ? 1 : 0)) / 12);
 }
 
 /** 新版手工价值：在旧版基础上补充能、装备、状态、牌库与出战角色血量 */
@@ -413,13 +333,24 @@ const V2_WEIGHTS: Record<FeatureName, number> = {
   iAmFirstSeat: 0,
   isMyTurn: 0,
   deckPriorDiff: 0.6,
+  // R46 control: restore the 40-feature baseline; no unmeasured burst bonus.
+  myBurstDiceGap: 0,
+  myBurstEnergyGap: 0,
+  myBurstReady: 0,
+  myTunable: 0,
 };
 
 export function handcraftedValueV2(features: FeatureVector): number {
+  if (features.length !== FEATURE_ORDER.length || !features.every(Number.isFinite)) {
+    throw new RangeError("Invalid AI value feature vector");
+  }
   const total = FEATURE_ORDER.reduce(
-    (sum, name, index) => sum + (features[index] ?? 0) * V2_WEIGHTS[name],
+    (sum, name, index) => sum + features[index] * V2_WEIGHTS[name],
     0,
   );
+  if (!Number.isFinite(total)) {
+    throw new RangeError("Invalid AI value weights");
+  }
   return Math.tanh(total / 4.2);
 }
 

@@ -310,6 +310,9 @@ importers:
       '@gi-tcg/typings':
         specifier: workspace:*
         version: link:../typings
+      '@gi-tcg/utils':
+        specifier: workspace:*
+        version: link:../utils
     devDependencies:
       '@gi-tcg/data':
         specifier: workspace:*
